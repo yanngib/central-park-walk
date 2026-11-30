@@ -189,7 +189,26 @@ const wss = new WebSocketServer({
   verifyClient: ({ origin }) => originAllowed(origin),
 });
 
+// Heartbeat: some proxies (e.g. Render's) don't pass a browser's disconnect on to us,
+// so ping every client and drop the ones that stop answering. Frees their seat.
+const HEARTBEAT_MS = 10_000;
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, HEARTBEAT_MS);
+wss.on('close', () => clearInterval(heartbeat));
+
 wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
   ws.room = null;
   ws.seat = null;
   ws.name = 'Player';
@@ -214,6 +233,11 @@ wss.on('connection', (ws) => {
         if (free) takeSeat(ws, free);
       }
       broadcastState(ws.room);
+      return;
+    }
+    if (msg.type === 'leave') {
+      leaveRoom(ws);
+      ws.close();
       return;
     }
     const room = ws.room;

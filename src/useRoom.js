@@ -51,10 +51,19 @@ export function useRoom(room, name) {
         timer = setTimeout(connect, Math.min(5000, 500 * 2 ** retry++));
       };
     };
+    // Tell the server we're leaving (tab closed, page left, or Leave pressed) so the seat
+    // frees at once: the proxy in front of the server may not pass the disconnect on.
+    const leave = () => {
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'leave' }));
+    };
+    window.addEventListener('pagehide', leave);
     connect();
     return () => {
       closed = true;
       clearTimeout(timer);
+      window.removeEventListener('pagehide', leave);
+      leave();
       wsRef.current?.close();
     };
   }, [room, name]);
