@@ -1,0 +1,3 @@
+# Game server files are deployed on Render, not Vercel.
+deploy/
+server/

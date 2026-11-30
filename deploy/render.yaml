@@ -10,6 +10,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Set to your Vercel URL(s), comma-separated, e.g. https://central-park-walk.vercel.app
+      # Set to your Vercel URL(s), comma-separated, e.g. https://map-game-five.vercel.app
       - key: ALLOWED_ORIGINS
         sync: false
