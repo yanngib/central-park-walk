@@ -1,0 +1,372 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  WIDTH,
+  HEIGHT,
+  vertices,
+  edges,
+  DIRECTIONS,
+  movesFrom,
+  pointAt,
+  polylineStr,
+} from './graph.js';
+import { SPEED } from './constants.js';
+import { useRoom } from './useRoom.js';
+
+const vertexById = new Map(vertices.map((v) => [v.id, v]));
+const edgeById = new Map(edges.map((e) => [e.id, e]));
+const SEAT_ORDER = ['up', 'left', 'right', 'down'];
+
+// Keys that trigger *your* direction: your arrow / WASD key, or Space / Enter.
+const KEY_TO_DIR = {
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  w: 'up', s: 'down', a: 'left', d: 'right',
+};
+const KEY_LABEL = { up: '↑', down: '↓', left: '←', right: '→' };
+
+function loadName() {
+  try {
+    return localStorage.getItem('cp-name') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function saveName(name) {
+  try {
+    localStorage.setItem('cp-name', name);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function randomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
+
+export default function App() {
+  const [session, setSession] = useState(null); // { room, name }
+
+  const join = (room, name) => {
+    saveName(name);
+    const url = new URL(location.href);
+    url.searchParams.set('room', room);
+    history.replaceState(null, '', url);
+    setSession({ room, name });
+  };
+
+  if (!session) {
+    const initialRoom = new URLSearchParams(location.search).get('room') ?? '';
+    return <Lobby initialRoom={initialRoom} initialName={loadName()} onJoin={join} />;
+  }
+  return <Game room={session.room} name={session.name} onLeave={() => setSession(null)} />;
+}
+
+function Lobby({ initialRoom, initialName, onJoin }) {
+  const [name, setName] = useState(initialName);
+  const [room, setRoom] = useState(initialRoom.toUpperCase());
+  const cleanRoom = room.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const canJoin = name.trim() && cleanRoom;
+
+  return (
+    <div className="lobby">
+      <h1>Central Park Walk</h1>
+      <p>
+        A team game for 4 players. Each player controls <strong>one direction</strong>. Together, steer the walker to
+        the flag as fast as you can.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canJoin) onJoin(cleanRoom, name.trim());
+        }}
+      >
+        <label>
+          Your name
+          <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} autoFocus={!initialName} />
+        </label>
+        <label>
+          Room code
+          <div className="row">
+            <input
+              value={room}
+              maxLength={8}
+              onChange={(e) => setRoom(e.target.value.toUpperCase())}
+              placeholder="e.g. PARK"
+              autoFocus={!!initialName}
+            />
+            <button type="button" className="secondary" onClick={() => setRoom(randomCode())}>
+              New room
+            </button>
+          </div>
+        </label>
+        <button type="submit" disabled={!canJoin}>
+          Join game
+        </button>
+      </form>
+      <p className="muted">Share the room code (or the page link once you're in) with your 3 teammates.</p>
+    </div>
+  );
+}
+
+function Game({ room, name, onLeave }) {
+  const { state, you, connected, lastPress, serverNow, move, reset, takeSeat } = useRoom(room, name);
+  const [showGraph, setShowGraph] = useState(false);
+  const [pressedLocal, setPressedLocal] = useState(false);
+  const [flash, setFlash] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [, setTick] = useState(0);
+
+  const moving = state?.moving ?? null;
+  const won = !!state && state.current === state.challenge.target && !moving;
+  const running = !!state && state.startedAt !== null && state.finishedAt === null;
+  const moves = useMemo(() => (!state || moving || won ? {} : movesFrom(state.current)), [state, moving, won]);
+
+  // Re-render every frame while the walker moves or the clock runs.
+  useEffect(() => {
+    if (!moving && !running) return;
+    let raf;
+    const loop = () => {
+      setTick((t) => t + 1);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [moving, running]);
+
+  // Flash the button of whichever teammate just pressed.
+  useEffect(() => {
+    if (!lastPress) return;
+    setFlash(lastPress);
+    const t = setTimeout(() => setFlash(null), 350);
+    return () => clearTimeout(t);
+  }, [lastPress]);
+
+  // Keyboard: only your own direction does anything.
+  useEffect(() => {
+    const isMine = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || !you) return false;
+      if (e.target instanceof HTMLInputElement) return false;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      return key === ' ' || key === 'Enter' ? true : KEY_TO_DIR[key] === you;
+    };
+    const down = (e) => {
+      if (!isMine(e)) return;
+      e.preventDefault();
+      setPressedLocal(true);
+      if (!e.repeat) move();
+    };
+    const up = (e) => isMine(e) && setPressedLocal(false);
+    const blur = () => setPressedLocal(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [you, move]);
+
+  if (!state) {
+    return (
+      <div className="lobby">
+        <p>{connected ? 'Joining room…' : 'Connecting to the game server…'}</p>
+        {!connected && (
+          <p className="muted">If nobody has played for a while the server is waking up, which can take up to a minute.</p>
+        )}
+        <button className="secondary" onClick={onLeave}>
+          Back
+        </button>
+      </div>
+    );
+  }
+
+  const now = serverNow();
+  let pos = vertexById.get(state.current);
+  if (moving) {
+    const dist = (Math.max(0, now - moving.startedAt) / 1000) * SPEED;
+    pos = pointAt(moving.points, dist);
+  }
+  const elapsed = state.startedAt === null ? 0 : (state.finishedAt ?? Math.max(now, state.startedAt)) - state.startedAt;
+  const target = vertexById.get(state.challenge.target);
+  const seatedCount = SEAT_ORDER.filter((s) => state.seats[s]).length;
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  return (
+    <div className="app">
+      <header>
+        <div>
+          <h1>Central Park Walk</h1>
+          <p>
+            Room <strong>{state.room}</strong> · {seatedCount}/4 directions taken
+            {!connected && <span className="offline"> · reconnecting…</span>}
+          </p>
+        </div>
+        <div className="header-actions">
+          <button className="secondary" onClick={copyLink}>
+            {copied ? 'Link copied!' : 'Copy invite link'}
+          </button>
+          <button className="secondary" onClick={onLeave}>
+            Leave
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <div className="map" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}>
+          <img src="/central-park.png" alt="Map of Central Park, New York City" />
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none">
+            {showGraph &&
+              edges.map((e) => <polyline key={e.id} className="edge" points={polylineStr(e.points)} />)}
+            {state.trail.map((id) => (
+              <polyline key={id} className="trail" points={polylineStr(edgeById.get(id).points)} />
+            ))}
+            {Object.entries(moves).map(([dir, m]) => (
+              <polyline
+                key={dir}
+                className={`option dir-${dir} ${dir === you ? 'mine' : ''}`}
+                points={polylineStr(m.points)}
+                onClick={dir === you ? move : undefined}
+              />
+            ))}
+            {showGraph &&
+              vertices.map((v) => <circle key={v.id} className="vertex" cx={v.x} cy={v.y} r={3} />)}
+            <g className={`target ${won ? 'reached' : ''}`} transform={`translate(${target.x} ${target.y})`}>
+              <circle className="target-ring" r={12} />
+              <line x1={0} y1={0} x2={0} y2={-26} className="flag-pole" />
+              <path d="M0,-26 L16,-21 L0,-16 Z" className="flag" />
+              <circle className="target-dot" r={4} />
+            </g>
+            <circle className="walker-halo" cx={pos.x} cy={pos.y} r={11} />
+            <circle className="walker" cx={pos.x} cy={pos.y} r={6} />
+          </svg>
+        </div>
+
+        <aside>
+          <div className="you">
+            {you ? (
+              <>
+                You control{' '}
+                <strong className={`dir-text dir-${you}`}>
+                  {DIRECTIONS[you].label} {DIRECTIONS[you].name}
+                </strong>
+              </>
+            ) : (
+              <>You're watching. Pick a free direction below to play.</>
+            )}
+          </div>
+
+          <div className="pad">
+            {SEAT_ORDER.map((dir) => {
+              const seat = state.seats[dir];
+              const mine = dir === you;
+              const available = !!moves[dir];
+              const flashing = flash?.dir === dir ? (flash.ok ? 'flash-ok' : 'flash-no') : '';
+              const classes = [
+                'btn', dir, `dir-${dir}`, mine ? 'mine' : 'theirs', available && 'available',
+                mine && pressedLocal && 'pressed', flashing,
+              ].filter(Boolean).join(' ');
+              return (
+                <button
+                  key={dir}
+                  className={classes}
+                  disabled={!mine || !available}
+                  onClick={mine ? move : undefined}
+                  aria-label={`${DIRECTIONS[dir].name}${seat ? ` (${seat.name})` : ' (free)'}`}
+                >
+                  <span className="arrow">{DIRECTIONS[dir].label}</span>
+                  <span className="who">{mine ? 'You' : seat ? seat.name : 'free'}</span>
+                </button>
+              );
+            })}
+          </div>
+          {you && (
+            <p className="keys-hint">
+              Press <kbd>{KEY_LABEL[you]}</kbd> or <kbd>Space</kbd> to go {DIRECTIONS[you].name.toLowerCase()}.
+              Lit buttons show who can move right now.
+            </p>
+          )}
+
+          <div className={`goal ${won ? 'won' : ''}`}>
+            {won ? (
+              <>
+                <strong>🎉 Team made it!</strong>
+                <span>
+                  Time <strong className="time">{formatTime(elapsed)}</strong>
+                </span>
+                <span>
+                  {state.steps} path{state.steps === 1 ? '' : 's'} walked · best possible {state.challenge.hops}
+                  {state.steps === state.challenge.hops ? ': perfect!' : ''}
+                </span>
+              </>
+            ) : (
+              <>
+                <strong>Reach the flag 🚩</strong>
+                <span>Shortest route: {state.challenge.hops} paths</span>
+              </>
+            )}
+          </div>
+
+          <div className={`timer ${running ? 'running' : ''}`}>
+            ⏱ {formatTime(elapsed)}
+            {state.startedAt === null && !won && <small>starts on the first move</small>}
+          </div>
+          <div className="info">
+            Steps taken: <strong>{state.steps}</strong>
+          </div>
+
+          <div className="seats">
+            <h2>Team</h2>
+            {SEAT_ORDER.map((dir) => {
+              const seat = state.seats[dir];
+              const mine = dir === you;
+              return (
+                <div key={dir} className="seat">
+                  <span className={`dir-text dir-${dir}`}>
+                    {DIRECTIONS[dir].label} {DIRECTIONS[dir].name}
+                  </span>
+                  <span className="seat-name">{seat ? (mine ? `${seat.name} (you)` : seat.name) : '—'}</span>
+                  {!seat && (
+                    <button className="link" onClick={() => takeSeat(dir)}>
+                      {you ? 'Switch' : 'Take'}
+                    </button>
+                  )}
+                  {mine && (
+                    <button className="link" onClick={() => takeSeat(null)}>
+                      Leave seat
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <label className="toggle">
+            <input type="checkbox" checked={showGraph} onChange={(e) => setShowGraph(e.target.checked)} />
+            Show all paths
+          </label>
+          <button className="reset" onClick={reset}>
+            {won ? 'New challenge' : 'Reset (new challenge for everyone)'}
+          </button>
+        </aside>
+      </main>
+    </div>
+  );
+}
+
+function formatTime(ms) {
+  const totalTenths = Math.floor(ms / 100);
+  const m = Math.floor(totalTenths / 600);
+  const sec = Math.floor((totalTenths % 600) / 10);
+  return `${m}:${String(sec).padStart(2, '0')}.${totalTenths % 10}`;
+}

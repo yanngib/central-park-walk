@@ -1,0 +1,15 @@
+# Render Blueprint for the game server (WebSockets). The web app itself is hosted on Vercel.
+services:
+  - type: web
+    name: central-park-game-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm run server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Set to your Vercel URL(s), comma-separated, e.g. https://central-park-walk.vercel.app
+      - key: ALLOWED_ORIGINS
+        sync: false
