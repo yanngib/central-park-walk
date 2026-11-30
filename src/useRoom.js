@@ -58,10 +58,16 @@ export function useRoom(room, name) {
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'leave' }));
     };
     window.addEventListener('pagehide', leave);
+    // "Still here" signal, so the server can drop players whose connection silently died.
+    const hb = setInterval(() => {
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'hb' }));
+    }, 10_000);
     connect();
     return () => {
       closed = true;
       clearTimeout(timer);
+      clearInterval(hb);
       window.removeEventListener('pagehide', leave);
       leave();
       wsRef.current?.close();

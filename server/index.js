@@ -190,11 +190,16 @@ const wss = new WebSocketServer({
 });
 
 // Heartbeat: some proxies (e.g. Render's) don't pass a browser's disconnect on to us,
-// so ping every client and drop the ones that stop answering. Frees their seat.
+// and may even answer pings for a vanished client. So: drop clients that miss a ping,
+// and also clients that sent nothing for CLIENT_TIMEOUT_MS (the page sends 'hb' every 10s;
+// the long window allows for browsers throttling timers in background tabs).
 const HEARTBEAT_MS = 10_000;
+const CLIENT_TIMEOUT_MS = Number(process.env.CLIENT_TIMEOUT_MS) || 90_000;
 const heartbeat = setInterval(() => {
+  const now = Date.now();
   for (const ws of wss.clients) {
-    if (!ws.isAlive) {
+    if (!ws.isAlive || now - ws.lastSeen > CLIENT_TIMEOUT_MS) {
+      leaveRoom(ws);
       ws.terminate();
       continue;
     }
@@ -206,6 +211,7 @@ wss.on('close', () => clearInterval(heartbeat));
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
+  ws.lastSeen = Date.now();
   ws.on('pong', () => {
     ws.isAlive = true;
   });
@@ -214,6 +220,7 @@ wss.on('connection', (ws) => {
   ws.name = 'Player';
 
   ws.on('message', (data) => {
+    ws.lastSeen = Date.now();
     let msg;
     try {
       msg = JSON.parse(data);
