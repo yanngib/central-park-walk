@@ -170,3 +170,10 @@ button.link { border: none; background: none; color: var(--accent); cursor: poin
   .app { padding: 12px; }
   .lobby { margin: 16px; }
 }
+
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.85rem; }
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid #ddd; }
+.lobby button.solo {
+  font: inherit; font-weight: 600; padding: 10px; border-radius: 6px; cursor: pointer;
+  background: #fff; color: var(--accent); border: 2px solid var(--accent);
+}

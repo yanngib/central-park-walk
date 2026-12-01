@@ -87,7 +87,8 @@ export function useRoom(room, name) {
     connected,
     lastPress,
     serverNow,
-    move: () => send({ type: 'move' }),
+    myDirs: you ? [you] : [],
+    move: () => send({ type: 'move' }), // the server moves in your seat's direction
     reset: () => send({ type: 'reset' }),
     takeSeat: (seat) => send({ type: 'seat', seat }),
   };

@@ -11,6 +11,7 @@ import {
 } from './graph.js';
 import { SPEED } from './constants.js';
 import { useRoom } from './useRoom.js';
+import { useLocalGame } from './useLocalGame.js';
 
 const vertexById = new Map(vertices.map((v) => [v.id, v]));
 const edgeById = new Map(edges.map((e) => [e.id, e]));
@@ -45,7 +46,7 @@ function randomCode() {
 }
 
 export default function App() {
-  const [session, setSession] = useState(null); // { room, name }
+  const [session, setSession] = useState(null); // { room, name } online, or { solo: true }
 
   const join = (room, name) => {
     saveName(name);
@@ -57,12 +58,29 @@ export default function App() {
 
   if (!session) {
     const initialRoom = new URLSearchParams(location.search).get('room') ?? '';
-    return <Lobby initialRoom={initialRoom} initialName={loadName()} onJoin={join} />;
+    return (
+      <Lobby
+        initialRoom={initialRoom}
+        initialName={loadName()}
+        onJoin={join}
+        onSolo={() => setSession({ solo: true })}
+      />
+    );
   }
-  return <Game room={session.room} name={session.name} onLeave={() => setSession(null)} />;
+  const leave = () => setSession(null);
+  if (session.solo) return <SoloGame onLeave={leave} />;
+  return <OnlineGame room={session.room} name={session.name} onLeave={leave} />;
 }
 
-function Lobby({ initialRoom, initialName, onJoin }) {
+function OnlineGame({ room, name, onLeave }) {
+  return <Game game={useRoom(room, name)} onLeave={onLeave} />;
+}
+
+function SoloGame({ onLeave }) {
+  return <Game game={useLocalGame()} solo onLeave={onLeave} />;
+}
+
+function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
   const [name, setName] = useState(initialName);
   const [room, setRoom] = useState(initialRoom.toUpperCase());
   const cleanRoom = room.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -105,14 +123,19 @@ function Lobby({ initialRoom, initialName, onJoin }) {
         </button>
       </form>
       <p className="muted">Share the room code (or the page link once you're in) with your 3 teammates.</p>
+      <div className="divider">or</div>
+      <button type="button" className="solo" onClick={onSolo}>
+        Play solo
+      </button>
+      <p className="muted">Control all four directions yourself. No room or server needed.</p>
     </div>
   );
 }
 
-function Game({ room, name, onLeave }) {
-  const { state, you, connected, lastPress, serverNow, move, reset, takeSeat } = useRoom(room, name);
+function Game({ game, solo = false, onLeave }) {
+  const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat } = game;
   const [showGraph, setShowGraph] = useState(false);
-  const [pressedLocal, setPressedLocal] = useState(false);
+  const [pressedLocal, setPressedLocal] = useState(null); // your direction whose key is held
   const [flash, setFlash] = useState(null);
   const [copied, setCopied] = useState(false);
   const [, setTick] = useState(0);
@@ -144,20 +167,27 @@ function Game({ room, name, onLeave }) {
 
   // Keyboard: only your own direction does anything.
   useEffect(() => {
-    const isMine = (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !you) return false;
-      if (e.target instanceof HTMLInputElement) return false;
+    // Direction this key press stands for, if it's one of yours. Space/Enter = your only direction.
+    const keyDir = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || myDirs.length === 0) return null;
+      if (e.target instanceof HTMLInputElement) return null;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      return key === ' ' || key === 'Enter' ? true : KEY_TO_DIR[key] === you;
+      if ((key === ' ' || key === 'Enter') && myDirs.length === 1) return myDirs[0];
+      const dir = KEY_TO_DIR[key];
+      return myDirs.includes(dir) ? dir : null;
     };
     const down = (e) => {
-      if (!isMine(e)) return;
+      const dir = keyDir(e);
+      if (!dir) return;
       e.preventDefault();
-      setPressedLocal(true);
-      if (!e.repeat) move();
+      setPressedLocal(dir);
+      if (!e.repeat) move(dir);
     };
-    const up = (e) => isMine(e) && setPressedLocal(false);
-    const blur = () => setPressedLocal(false);
+    const up = (e) => {
+      const dir = keyDir(e);
+      if (dir) setPressedLocal((p) => (p === dir ? null : p));
+    };
+    const blur = () => setPressedLocal(null);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
@@ -166,7 +196,7 @@ function Game({ room, name, onLeave }) {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [you, move]);
+  }, [myDirs, move]);
 
   if (!state) {
     return (
@@ -207,17 +237,23 @@ function Game({ room, name, onLeave }) {
       <header>
         <div>
           <h1>Central Park Walk</h1>
-          <p>
-            Room <strong>{state.room}</strong> · {seatedCount}/4 directions taken
-            {!connected && <span className="offline"> · reconnecting…</span>}
-          </p>
+          {solo ? (
+            <p>Solo game: you control all four directions.</p>
+          ) : (
+            <p>
+              Room <strong>{state.room}</strong> · {seatedCount}/4 directions taken
+              {!connected && <span className="offline"> · reconnecting…</span>}
+            </p>
+          )}
         </div>
         <div className="header-actions">
-          <button className="secondary" onClick={copyLink}>
-            {copied ? 'Link copied!' : 'Copy invite link'}
-          </button>
+          {!solo && (
+            <button className="secondary" onClick={copyLink}>
+              {copied ? 'Link copied!' : 'Copy invite link'}
+            </button>
+          )}
           <button className="secondary" onClick={onLeave}>
-            Leave
+            {solo ? 'Back' : 'Leave'}
           </button>
         </div>
       </header>
@@ -234,9 +270,9 @@ function Game({ room, name, onLeave }) {
             {Object.entries(moves).map(([dir, m]) => (
               <polyline
                 key={dir}
-                className={`option dir-${dir} ${dir === you ? 'mine' : ''}`}
+                className={`option dir-${dir} ${myDirs.includes(dir) ? 'mine' : ''}`}
                 points={polylineStr(m.points)}
-                onClick={dir === you ? move : undefined}
+                onClick={myDirs.includes(dir) ? () => move(dir) : undefined}
               />
             ))}
             {showGraph &&
@@ -254,7 +290,9 @@ function Game({ room, name, onLeave }) {
 
         <aside>
           <div className="you">
-            {you ? (
+            {solo ? (
+              <>Steer the walker to the flag 🚩</>
+            ) : you ? (
               <>
                 You control{' '}
                 <strong className={`dir-text dir-${you}`}>
@@ -269,28 +307,34 @@ function Game({ room, name, onLeave }) {
           <div className="pad">
             {SEAT_ORDER.map((dir) => {
               const seat = state.seats[dir];
-              const mine = dir === you;
+              const mine = myDirs.includes(dir);
               const available = !!moves[dir];
               const flashing = flash?.dir === dir ? (flash.ok ? 'flash-ok' : 'flash-no') : '';
               const classes = [
                 'btn', dir, `dir-${dir}`, mine ? 'mine' : 'theirs', available && 'available',
-                mine && pressedLocal && 'pressed', flashing,
+                pressedLocal === dir && 'pressed', flashing,
               ].filter(Boolean).join(' ');
               return (
                 <button
                   key={dir}
                   className={classes}
                   disabled={!mine || !available}
-                  onClick={mine ? move : undefined}
+                  onClick={mine ? () => move(dir) : undefined}
                   aria-label={`${DIRECTIONS[dir].name}${seat ? ` (${seat.name})` : ' (free)'}`}
                 >
                   <span className="arrow">{DIRECTIONS[dir].label}</span>
-                  <span className="who">{mine ? 'You' : seat ? seat.name : 'free'}</span>
+                  <span className="who">{solo ? DIRECTIONS[dir].name : mine ? 'You' : seat ? seat.name : 'free'}</span>
                 </button>
               );
             })}
           </div>
-          {you && (
+          {solo && (
+            <p className="keys-hint">
+              Use <kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd> <kbd>→</kbd> or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd>{' '}
+              <kbd>D</kbd>. Lit buttons show where you can go.
+            </p>
+          )}
+          {!solo && you && (
             <p className="keys-hint">
               Press <kbd>{KEY_LABEL[you]}</kbd> or <kbd>Space</kbd> to go {DIRECTIONS[you].name.toLowerCase()}.
               Lit buttons show who can move right now.
@@ -300,7 +344,7 @@ function Game({ room, name, onLeave }) {
           <div className={`goal ${won ? 'won' : ''}`}>
             {won ? (
               <>
-                <strong>🎉 Team made it!</strong>
+                <strong>🎉 {solo ? 'You' : 'Team'} made it!</strong>
                 <span>
                   Time <strong className="time">{formatTime(elapsed)}</strong>
                 </span>
@@ -325,6 +369,7 @@ function Game({ room, name, onLeave }) {
             Steps taken: <strong>{state.steps}</strong>
           </div>
 
+          {!solo && (
           <div className="seats">
             <h2>Team</h2>
             {SEAT_ORDER.map((dir) => {
@@ -350,13 +395,14 @@ function Game({ room, name, onLeave }) {
               );
             })}
           </div>
+          )}
 
           <label className="toggle">
             <input type="checkbox" checked={showGraph} onChange={(e) => setShowGraph(e.target.checked)} />
             Show all paths
           </label>
           <button className="reset" onClick={reset}>
-            {won ? 'New challenge' : 'Reset (new challenge for everyone)'}
+            {won ? 'New challenge' : solo ? 'Reset (new challenge)' : 'Reset (new challenge for everyone)'}
           </button>
         </aside>
       </main>
