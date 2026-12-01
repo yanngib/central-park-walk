@@ -6,16 +6,16 @@ import {
   edges,
   DIRECTIONS,
   movesFrom,
-  pointAt,
+  hopsFrom,
   polylineStr,
 } from './graph.js';
-import { SPEED } from './constants.js';
+import { positionOf, headingOf } from './engine.js';
 import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
 import Dog from './Dog.jsx';
 import Runner from './Runner.jsx';
+import { bark } from './bark.js';
 
-const vertexById = new Map(vertices.map((v) => [v.id, v]));
 const edgeById = new Map(edges.map((e) => [e.id, e]));
 const SEAT_ORDER = ['up', 'left', 'right', 'down'];
 
@@ -37,6 +37,22 @@ function loadName() {
 function saveName(name) {
   try {
     localStorage.setItem('cp-name', name);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function loadSoundOn() {
+  try {
+    return localStorage.getItem('cp-sound') !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function saveSoundOn(on) {
+  try {
+    localStorage.setItem('cp-sound', on ? 'on' : 'off');
   } catch {
     /* storage unavailable */
   }
@@ -137,20 +153,40 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
 function Game({ game, solo = false, onLeave }) {
   const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat } = game;
   const [showGraph, setShowGraph] = useState(false);
+  const [soundOn, setSoundOn] = useState(loadSoundOn);
+  const [barkAt, setBarkAt] = useState(0); // local time of the last bark, for the "Woof!" bubble
   const [pressedLocal, setPressedLocal] = useState(null); // your direction whose key is held
   const [flash, setFlash] = useState(null);
   const [copied, setCopied] = useState(false);
   const [, setTick] = useState(0);
-  const facingRef = useRef('right'); // runner keeps facing its last horizontal direction
+  // Runner and dog keep facing their last horizontal direction (e.g. on north-south paths).
+  const facingRef = useRef('right');
+  const dogFacingRef = useRef('right');
 
   const moving = state?.moving ?? null;
-  const won = !!state && state.current === state.challenge.target && !moving;
+  const won = !!state?.caughtAt;
+  const dogMoving = state?.dog?.moving ?? null;
   const running = !!state && state.startedAt !== null && state.finishedAt === null;
   const moves = useMemo(() => (!state || moving || won ? {} : movesFrom(state.current)), [state, moving, won]);
+  // Paths between the runner and the dog (counting from where each is heading).
+  const runnerNode = moving ? moving.to : state?.current;
+  const dogNode = dogMoving ? dogMoving.to : state?.dog?.current;
+  const dogDistance = useMemo(
+    () => (runnerNode === undefined ? 0 : hopsFrom(runnerNode).get(dogNode) ?? 0),
+    [runnerNode, dogNode]
+  );
+
+  // The dog barks every time it sets off on a new run.
+  const dogRunId = dogMoving?.startedAt;
+  useEffect(() => {
+    if (dogRunId === undefined) return;
+    setBarkAt(Date.now());
+    if (soundOn) bark();
+  }, [dogRunId]); // eslint-disable-line react-hooks/exhaustive-deps -- bark once per run
 
   // Re-render every frame while the walker moves or the clock runs.
   useEffect(() => {
-    if (!moving && !running) return;
+    if (!moving && !running && !dogMoving) return;
     let raf;
     const loop = () => {
       setTick((t) => t + 1);
@@ -158,7 +194,7 @@ function Game({ game, solo = false, onLeave }) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [moving, running]);
+  }, [moving, running, dogMoving]);
 
   // Flash the button of whichever teammate just pressed.
   useEffect(() => {
@@ -216,16 +252,15 @@ function Game({ game, solo = false, onLeave }) {
   }
 
   const now = serverNow();
-  let pos = vertexById.get(state.current);
-  if (moving) {
-    const dist = (Math.max(0, now - moving.startedAt) / 1000) * SPEED;
-    pos = pointAt(moving.points, dist);
-    const ahead = pointAt(moving.points, dist + 3);
-    if (Math.abs(ahead.x - pos.x) > 0.3) facingRef.current = ahead.x < pos.x ? 'left' : 'right';
-  }
-  const facing = facingRef.current;
+  const pos = state.caughtAt?.walker ?? positionOf(state, now);
+  const dogPos = state.caughtAt?.dog ?? positionOf(state.dog, now);
+  const turn = (ref, dx) => {
+    if (dx !== null && Math.abs(dx) > 0.3) ref.current = dx < 0 ? 'left' : 'right';
+    return ref.current;
+  };
+  const facing = turn(facingRef, headingOf(state, now));
+  const dogFacing = turn(dogFacingRef, headingOf(state.dog, now));
   const elapsed = state.startedAt === null ? 0 : (state.finishedAt ?? Math.max(now, state.startedAt)) - state.startedAt;
-  const target = vertexById.get(state.challenge.target);
   const seatedCount = SEAT_ORDER.filter((s) => state.seats[s]).length;
 
   const copyLink = async () => {
@@ -283,7 +318,13 @@ function Game({ game, solo = false, onLeave }) {
             ))}
             {showGraph &&
               vertices.map((v) => <circle key={v.id} className="vertex" cx={v.x} cy={v.y} r={3} />)}
-            <Dog x={target.x} y={target.y} caught={won} />
+            <Dog
+              x={dogPos.x}
+              y={dogPos.y}
+              facing={dogFacing}
+              caught={won}
+              barking={!won && Date.now() - barkAt < 700}
+            />
             <Runner x={pos.x} y={pos.y} facing={facing} running={!!moving} />
           </svg>
         </div>
@@ -349,14 +390,17 @@ function Game({ game, solo = false, onLeave }) {
                   Time <strong className="time">{formatTime(elapsed)}</strong>
                 </span>
                 <span>
-                  {state.steps} path{state.steps === 1 ? '' : 's'} walked · best possible {state.challenge.hops}
-                  {state.steps === state.challenge.hops ? ': perfect!' : ''}
+                  {state.steps} path{state.steps === 1 ? '' : 's'} walked
                 </span>
               </>
             ) : (
               <>
                 <strong>Catch the dog 🐕</strong>
-                <span>Shortest route: {state.challenge.hops} paths</span>
+                <span>
+                  {state.startedAt === null
+                    ? `The dog is ${dogDistance} paths away. It starts running when you move!`
+                    : `The dog is ${dogDistance} path${dogDistance === 1 ? '' : 's'} away`}
+                </span>
               </>
             )}
           </div>
@@ -397,6 +441,17 @@ function Game({ game, solo = false, onLeave }) {
           </div>
           )}
 
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={soundOn}
+              onChange={(e) => {
+                setSoundOn(e.target.checked);
+                saveSoundOn(e.target.checked);
+              }}
+            />
+            Dog barks (sound)
+          </label>
           <label className="toggle">
             <input type="checkbox" checked={showGraph} onChange={(e) => setShowGraph(e.target.checked)} />
             Show all paths

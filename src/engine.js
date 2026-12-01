@@ -1,0 +1,121 @@
+// Game rules shared by the solo game (browser) and the online game server.
+// Pure functions: they take a game state and a time, and return a new state
+// (or the same object when nothing changed).
+import { movesFrom, neighborsOf, pathLength, pointAt, randomChallenge, vertices } from './graph.js';
+import { SPEED } from './constants.js';
+
+export const DOG_HOP_EVERY_MS = 2000; // the dog starts a new hop this often
+export const DOG_SPEED = 120; // map units per second...
+export const DOG_MAX_HOP_MS = 1600; // ...but a hop never lasts longer than this
+export const CATCH_RADIUS = 9; // map units between runner and dog that count as a catch
+export const TICK_MS = 30; // how often callers should run tick()
+
+const vertexById = new Map(vertices.map((v) => [v.id, v]));
+
+export function createGame(round = 1) {
+  const challenge = randomChallenge();
+  return {
+    round,
+    challenge,
+    current: challenge.start, // runner's crossroad (or the one it left, while moving)
+    moving: null, // runner's move in progress
+    steps: 0,
+    trail: [],
+    startedAt: null,
+    finishedAt: null,
+    dog: { current: challenge.target, moving: null, nextHopAt: null },
+    caughtAt: null, // { walker: {x,y}, dog: {x,y} } where they met
+  };
+}
+
+function travel(points, now, extra = {}) {
+  const length = pathLength(points);
+  return { points, length, startedAt: now, ...extra };
+}
+
+// Where something (runner or dog) is at time `now`: { current, moving }.
+export function positionOf(entity, now) {
+  const m = entity.moving;
+  if (!m) return vertexById.get(entity.current);
+  const t = Math.min(1, Math.max(0, (now - m.startedAt) / m.duration));
+  return pointAt(m.points, m.length * t);
+}
+
+// A point slightly ahead on the current move, for facing left/right.
+export function headingOf(entity, now) {
+  const m = entity.moving;
+  if (!m) return null;
+  const t = Math.min(1, Math.max(0, (now - m.startedAt) / m.duration));
+  const here = pointAt(m.points, m.length * t);
+  const ahead = pointAt(m.points, Math.min(m.length, m.length * t + 3));
+  return ahead.x - here.x;
+}
+
+// Runner tries to move in `dir`. Returns the new state, or null if that's not possible.
+export function tryMove(game, dir, now) {
+  if (game.caughtAt || game.moving) return null;
+  const step = movesFrom(game.current)[dir];
+  if (!step) return null;
+  const moving = travel(step.points, now, { dir, edge: step.edge, to: step.to });
+  moving.duration = (moving.length / SPEED) * 1000;
+  const firstMove = game.startedAt === null;
+  return {
+    ...game,
+    moving,
+    startedAt: firstMove ? now : game.startedAt,
+    // The dog starts running away once the clock starts.
+    dog: firstMove ? { ...game.dog, nextHopAt: now + DOG_HOP_EVERY_MS } : game.dog,
+  };
+}
+
+// Advance the game to time `now`: finish moves, start the dog's next hop, check for a catch.
+export function tick(game, now) {
+  if (game.caughtAt) return game;
+  let next = game;
+  const edit = (patch) => {
+    next = { ...next, ...patch };
+  };
+
+  // Runner arrives at the next crossroad.
+  const m = next.moving;
+  if (m && now >= m.startedAt + m.duration) {
+    edit({
+      current: m.to,
+      moving: null,
+      steps: next.steps + 1,
+      trail: next.trail.includes(m.edge) ? next.trail : [...next.trail, m.edge],
+    });
+  }
+
+  // Dog arrives, then (if it's time) sets off to a random neighbouring crossroad.
+  let dog = next.dog;
+  if (dog.moving && now >= dog.moving.startedAt + dog.moving.duration) {
+    dog = { ...dog, current: dog.moving.to, moving: null };
+  }
+  if (!dog.moving && dog.nextHopAt !== null && now >= dog.nextHopAt) {
+    const options = neighborsOf(dog.current);
+    if (options.length) {
+      const pick = options[Math.floor(Math.random() * options.length)];
+      const moving = travel(pick.points, now, { to: pick.to });
+      moving.duration = Math.min((moving.length / DOG_SPEED) * 1000, DOG_MAX_HOP_MS);
+      const due = dog.nextHopAt + DOG_HOP_EVERY_MS;
+      dog = { ...dog, moving, nextHopAt: due > now ? due : now + DOG_HOP_EVERY_MS };
+    }
+  }
+  if (dog !== next.dog) edit({ dog });
+
+  // Caught? (only once the game has started)
+  if (next.startedAt !== null) {
+    const w = positionOf(next, now);
+    const d = positionOf(next.dog, now);
+    if (Math.hypot(w.x - d.x, w.y - d.y) <= CATCH_RADIUS) {
+      edit({
+        caughtAt: { walker: { x: w.x, y: w.y }, dog: { x: d.x, y: d.y } },
+        finishedAt: now,
+        moving: null,
+        dog: { ...next.dog, moving: null, nextHopAt: null },
+      });
+    }
+  }
+  return next;
+}

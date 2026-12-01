@@ -214,3 +214,8 @@ button.link { border: none; background: none; color: var(--accent); cursor: poin
 .runner-arm.back { stroke: #b98550; }
 .runner-leg { stroke: #24335a; stroke-width: 2.4; }
 .runner-leg.back { stroke: #16203d; }
+
+.dog-woof rect, .dog-woof path { fill: #fff; stroke: #5a3a1a; stroke-width: 0.7; }
+.dog-woof text { font: 700 7px system-ui, sans-serif; fill: #5a3a1a; }
+.dog-woof { animation: woof-pop 0.7s ease-out forwards; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes woof-pop { 0% { scale: 0.4; opacity: 0; } 15% { scale: 1.1; opacity: 1; } 30% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }

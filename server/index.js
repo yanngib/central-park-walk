@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { DIRECTIONS, movesFrom, pathLength, randomChallenge } from '../src/graph.js';
-import { SPEED } from '../src/constants.js';
+import { DIRECTIONS } from '../src/graph.js';
+import { createGame, tick, tryMove, TICK_MS } from '../src/engine.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -28,19 +28,6 @@ function originAllowed(origin) {
 
 const rooms = new Map();
 
-function newChallengeState() {
-  const challenge = randomChallenge();
-  return {
-    challenge,
-    current: challenge.start,
-    steps: 0,
-    trail: [],
-    startedAt: null,
-    finishedAt: null,
-    moving: null,
-  };
-}
-
 function getRoom(code) {
   let room = rooms.get(code);
   if (!room) {
@@ -48,10 +35,17 @@ function getRoom(code) {
       code,
       clients: new Set(),
       seats: Object.fromEntries(SEATS.map((s) => [s, null])), // seat -> ws
-      round: 1,
-      moveTimer: null,
-      ...newChallengeState(),
+      game: createGame(1),
+      ticker: null,
     };
+    // Advance moves and the dog; tell everyone whenever something happens.
+    room.ticker = setInterval(() => {
+      const next = tick(room.game, Date.now());
+      if (next !== room.game) {
+        room.game = next;
+        broadcastState(room);
+      }
+    }, TICK_MS);
     rooms.set(code, room);
   }
   return room;
@@ -60,14 +54,7 @@ function getRoom(code) {
 function snapshot(room) {
   return {
     room: room.code,
-    round: room.round,
-    challenge: room.challenge,
-    current: room.current,
-    steps: room.steps,
-    trail: room.trail,
-    startedAt: room.startedAt,
-    finishedAt: room.finishedAt,
-    moving: room.moving,
+    ...room.game,
     seats: Object.fromEntries(SEATS.map((s) => [s, room.seats[s] ? { name: room.seats[s].name } : null])),
     players: room.clients.size,
   };
@@ -86,39 +73,18 @@ function broadcastEvent(room, event) {
   for (const ws of room.clients) send(ws, { type: 'event', ...event });
 }
 
-function isWon(room) {
-  return room.current === room.challenge.target && !room.moving;
-}
-
 function handleMove(room, ws) {
   const dir = ws.seat;
   if (!dir) return;
-  const move = !room.moving && !isWon(room) ? movesFrom(room.current)[dir] : null;
-  broadcastEvent(room, { event: 'press', dir, ok: Boolean(move), name: ws.name });
-  if (!move) return;
-
-  const now = Date.now();
-  room.startedAt ??= now;
-  const duration = (pathLength(move.points) / SPEED) * 1000;
-  room.moving = { dir, edge: move.edge, to: move.to, points: move.points, startedAt: now, duration };
+  const next = tryMove(room.game, dir, Date.now());
+  broadcastEvent(room, { event: 'press', dir, ok: Boolean(next), name: ws.name });
+  if (!next) return;
+  room.game = next;
   broadcastState(room);
-
-  room.moveTimer = setTimeout(() => {
-    room.moveTimer = null;
-    room.current = move.to;
-    room.steps += 1;
-    if (!room.trail.includes(move.edge)) room.trail.push(move.edge);
-    room.moving = null;
-    if (isWon(room)) room.finishedAt = Date.now();
-    broadcastState(room);
-  }, duration);
 }
 
 function handleReset(room) {
-  clearTimeout(room.moveTimer);
-  room.moveTimer = null;
-  room.round += 1;
-  Object.assign(room, newChallengeState());
+  room.game = createGame(room.game.round + 1);
   broadcastState(room);
 }
 
@@ -144,7 +110,7 @@ function leaveRoom(ws) {
   room.clients.delete(ws);
   ws.room = null;
   if (room.clients.size === 0) {
-    clearTimeout(room.moveTimer);
+    clearInterval(room.ticker);
     rooms.delete(room.code);
   } else {
     broadcastState(room);

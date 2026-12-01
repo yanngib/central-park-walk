@@ -74,6 +74,11 @@ export function movesFrom(vertexId) {
   return result;
 }
 
+// All paths leaving a vertex: [{ edge, to, points (ordered from this vertex) }].
+export function neighborsOf(vertexId) {
+  return adjacency.get(vertexId) ?? [];
+}
+
 // Fewest number of paths between every vertex and `from` (BFS).
 export function hopsFrom(from) {
   const dist = new Map([[from, 0]]);
