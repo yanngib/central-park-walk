@@ -1,7 +1,7 @@
 // Game rules shared by the solo game (browser) and the online game server.
 // Pure functions: they take a game state and a time, and return a new state
 // (or the same object when nothing changed).
-import { movesFrom, neighborsOf, pathLength, pointAt, randomChallenge, vertices } from './graph.js';
+import { hopsFrom, movesFrom, neighborsOf, pathLength, pointAt, randomChallenge, vertices } from './graph.js';
 import { SPEED } from './constants.js';
 
 export const DOG_HOP_EVERY_MS = 2000; // the dog starts a new hop this often
@@ -51,6 +51,20 @@ export function headingOf(entity, now) {
   return ahead.x - here.x;
 }
 
+// The dog flees: it picks a random path that takes it further (in paths) from the runner,
+// measured from the crossroad the runner is at or heading to. If none does, it takes one
+// that keeps the same distance; if every path leads closer (cornered), it stays put.
+function fleeingStep(game) {
+  const runnerNode = game.moving ? game.moving.to : game.current;
+  const dist = hopsFrom(runnerNode);
+  const here = dist.get(game.dog.current) ?? 0;
+  const options = neighborsOf(game.dog.current);
+  const away = options.filter((o) => (dist.get(o.to) ?? 0) > here);
+  const level = options.filter((o) => (dist.get(o.to) ?? 0) === here);
+  const pool = away.length ? away : level;
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+
 // Runner tries to move in `dir`. Returns the new state, or null if that's not possible.
 export function tryMove(game, dir, now) {
   if (game.caughtAt || game.moving) return null;
@@ -87,19 +101,21 @@ export function tick(game, now) {
     });
   }
 
-  // Dog arrives, then (if it's time) sets off to a random neighbouring crossroad.
+  // Dog arrives, then (if it's time) runs away along a path that increases its distance.
   let dog = next.dog;
   if (dog.moving && now >= dog.moving.startedAt + dog.moving.duration) {
     dog = { ...dog, current: dog.moving.to, moving: null };
   }
   if (!dog.moving && dog.nextHopAt !== null && now >= dog.nextHopAt) {
-    const options = neighborsOf(dog.current);
-    if (options.length) {
-      const pick = options[Math.floor(Math.random() * options.length)];
+    const pick = fleeingStep({ ...next, dog });
+    const due = dog.nextHopAt + DOG_HOP_EVERY_MS;
+    const nextHopAt = due > now ? due : now + DOG_HOP_EVERY_MS;
+    if (pick) {
       const moving = travel(pick.points, now, { to: pick.to });
       moving.duration = Math.min((moving.length / DOG_SPEED) * 1000, DOG_MAX_HOP_MS);
-      const due = dog.nextHopAt + DOG_HOP_EVERY_MS;
-      dog = { ...dog, moving, nextHopAt: due > now ? due : now + DOG_HOP_EVERY_MS };
+      dog = { ...dog, moving, nextHopAt };
+    } else {
+      dog = { ...dog, nextHopAt }; // cornered: wait for the next chance
     }
   }
   if (dog !== next.dog) edit({ dog });
