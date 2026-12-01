@@ -4,7 +4,7 @@
 import { hopsFrom, movesFrom, neighborsOf, pathLength, pointAt, randomChallenge, vertices } from './graph.js';
 import { SPEED } from './constants.js';
 
-export const DOG_HOP_EVERY_MS = 2000; // the dog starts a new hop this often
+export const DOG_HOP_EVERY_MS = 3000; // the dog starts a new hop this often
 export const DOG_SPEED = 120; // map units per second...
 export const DOG_MAX_HOP_MS = 1600; // ...but a hop never lasts longer than this
 export const CATCH_RADIUS = 9; // map units between runner and dog that count as a catch
