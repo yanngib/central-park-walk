@@ -43,8 +43,6 @@ main { display: flex; gap: 24px; align-items: flex-start; }
   stroke-dasharray: 6 4; cursor: pointer; animation: dash 0.8s linear infinite;
 }
 @keyframes dash { to { stroke-dashoffset: -10; } }
-.walker { fill: var(--walker); stroke: #fff; stroke-width: 2; }
-.walker-halo { fill: rgba(214, 54, 47, 0.25); }
 
 aside {
   background: var(--panel); border-radius: 8px; padding: 20px;
@@ -81,12 +79,6 @@ aside {
   .map { height: auto; width: 100%; }
 }
 
-.target-ring { fill: rgba(47, 125, 74, 0.2); stroke: var(--accent); stroke-width: 2; animation: pulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-.target-dot { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
-.flag-pole { stroke: #1f2a1f; stroke-width: 2; }
-.flag { fill: var(--accent); stroke: #fff; stroke-width: 0.8; }
-.target.reached .target-ring { fill: rgba(245, 197, 24, 0.35); stroke: #f5c518; }
-@keyframes pulse { 50% { transform: scale(1.35); opacity: 0.6; } }
 
 .goal {
   width: 100%; text-align: center; padding: 10px 12px; border-radius: 8px;
@@ -177,3 +169,48 @@ button.link { border: none; background: none; color: var(--accent); cursor: poin
   font: inherit; font-weight: 600; padding: 10px; border-radius: 6px; cursor: pointer;
   background: #fff; color: var(--accent); border: 2px solid var(--accent);
 }
+
+/* ---- Runaway dog (destination) ---- */
+.dog-halo {
+  fill: rgba(245, 197, 24, 0.22); stroke: #f5c518; stroke-width: 1.5;
+  transform-box: fill-box; transform-origin: center; animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse { 50% { transform: scale(1.3); opacity: 0.55; } }
+.dog-shadow { fill: rgba(0, 0, 0, 0.25); }
+.dog-fur { fill: #c98a4b; stroke: #5a3a1a; stroke-width: 0.8; }
+.dog-ear { fill: #7a4f26; }
+.dog-eye, .dog-nose { fill: #2a1a0a; }
+.dog-tail { fill: none; stroke: #a86f38; stroke-width: 1.8; stroke-linecap: round;
+  transform-box: fill-box; transform-origin: 100% 100%; animation: wag 0.3s ease-in-out infinite alternate; }
+.dog-leg { stroke-width: 1.8; stroke-linecap: round;
+  transform-box: fill-box; transform-origin: 50% 0; animation: gallop 0.36s linear infinite; }
+.dog-leg.near { stroke: #a86f38; }
+.dog-leg.far { stroke: #6e4520; }
+.dog-leg.near.front { animation-delay: 0s; }
+.dog-leg.far.front { animation-delay: -0.05s; }
+.dog-leg.near.back { animation-delay: -0.18s; }
+.dog-leg.far.back { animation-delay: -0.23s; }
+.dog-body { animation: bob 0.18s ease-in-out infinite alternate; }
+@keyframes gallop { 0%, 100% { rotate: 35deg; } 50% { rotate: -35deg; } }
+@keyframes bob { from { translate: 0 0; } to { translate: 0 -1.3px; } }
+@keyframes wag { from { rotate: -15deg; } to { rotate: 20deg; } }
+/* Caught: stop running and hop for joy. */
+.dog.caught .dog-leg { animation: none; }
+.dog.caught .dog-body { animation: hop 0.5s ease-in-out infinite; }
+.dog.caught .dog-tail { animation-duration: 0.12s; }
+.dog.caught .dog-halo { fill: rgba(47, 125, 74, 0.25); stroke: var(--accent); }
+@keyframes hop { 0%, 100% { translate: 0 0; } 40% { translate: 0 -6px; } }
+@media (prefers-reduced-motion: reduce) {
+  .dog *, .dog-halo { animation: none !important; }
+}
+
+/* ---- Runner (the player's walker) ---- */
+.runner-halo { fill: rgba(214, 54, 47, 0.18); stroke: rgba(214, 54, 47, 0.7); stroke-width: 1.2; }
+.runner-shadow { fill: rgba(0, 0, 0, 0.25); }
+.runner-head { fill: #f1c27d; stroke: #3a2a1a; stroke-width: 0.7; }
+.runner-torso { stroke: var(--walker); stroke-width: 3.8; stroke-linecap: round; }
+.runner-arm, .runner-leg { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.runner-arm { stroke: #e0a868; stroke-width: 1.9; }
+.runner-arm.back { stroke: #b98550; }
+.runner-leg { stroke: #24335a; stroke-width: 2.4; }
+.runner-leg.back { stroke: #16203d; }

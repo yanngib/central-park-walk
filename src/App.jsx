@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   WIDTH,
   HEIGHT,
@@ -12,6 +12,8 @@ import {
 import { SPEED } from './constants.js';
 import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
+import Dog from './Dog.jsx';
+import Runner from './Runner.jsx';
 
 const vertexById = new Map(vertices.map((v) => [v.id, v]));
 const edgeById = new Map(edges.map((e) => [e.id, e]));
@@ -91,7 +93,7 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
       <h1>Central Park Walk</h1>
       <p>
         A team game for 4 players. Each player controls <strong>one direction</strong>. Together, steer the walker to
-        the flag as fast as you can.
+        the runaway dog as fast as you can.
       </p>
       <form
         onSubmit={(e) => {
@@ -139,6 +141,7 @@ function Game({ game, solo = false, onLeave }) {
   const [flash, setFlash] = useState(null);
   const [copied, setCopied] = useState(false);
   const [, setTick] = useState(0);
+  const facingRef = useRef('right'); // runner keeps facing its last horizontal direction
 
   const moving = state?.moving ?? null;
   const won = !!state && state.current === state.challenge.target && !moving;
@@ -217,7 +220,10 @@ function Game({ game, solo = false, onLeave }) {
   if (moving) {
     const dist = (Math.max(0, now - moving.startedAt) / 1000) * SPEED;
     pos = pointAt(moving.points, dist);
+    const ahead = pointAt(moving.points, dist + 3);
+    if (Math.abs(ahead.x - pos.x) > 0.3) facingRef.current = ahead.x < pos.x ? 'left' : 'right';
   }
+  const facing = facingRef.current;
   const elapsed = state.startedAt === null ? 0 : (state.finishedAt ?? Math.max(now, state.startedAt)) - state.startedAt;
   const target = vertexById.get(state.challenge.target);
   const seatedCount = SEAT_ORDER.filter((s) => state.seats[s]).length;
@@ -277,21 +283,15 @@ function Game({ game, solo = false, onLeave }) {
             ))}
             {showGraph &&
               vertices.map((v) => <circle key={v.id} className="vertex" cx={v.x} cy={v.y} r={3} />)}
-            <g className={`target ${won ? 'reached' : ''}`} transform={`translate(${target.x} ${target.y})`}>
-              <circle className="target-ring" r={12} />
-              <line x1={0} y1={0} x2={0} y2={-26} className="flag-pole" />
-              <path d="M0,-26 L16,-21 L0,-16 Z" className="flag" />
-              <circle className="target-dot" r={4} />
-            </g>
-            <circle className="walker-halo" cx={pos.x} cy={pos.y} r={11} />
-            <circle className="walker" cx={pos.x} cy={pos.y} r={6} />
+            <Dog x={target.x} y={target.y} caught={won} />
+            <Runner x={pos.x} y={pos.y} facing={facing} running={!!moving} />
           </svg>
         </div>
 
         <aside>
           <div className="you">
             {solo ? (
-              <>Steer the walker to the flag 🚩</>
+              <>Catch the runaway dog 🐕</>
             ) : you ? (
               <>
                 You control{' '}
@@ -344,7 +344,7 @@ function Game({ game, solo = false, onLeave }) {
           <div className={`goal ${won ? 'won' : ''}`}>
             {won ? (
               <>
-                <strong>🎉 {solo ? 'You' : 'Team'} made it!</strong>
+                <strong>🎉 {solo ? 'You' : 'Team'} caught the dog!</strong>
                 <span>
                   Time <strong className="time">{formatTime(elapsed)}</strong>
                 </span>
@@ -355,7 +355,7 @@ function Game({ game, solo = false, onLeave }) {
               </>
             ) : (
               <>
-                <strong>Reach the flag 🚩</strong>
+                <strong>Catch the dog 🐕</strong>
                 <span>Shortest route: {state.challenge.hops} paths</span>
               </>
             )}
