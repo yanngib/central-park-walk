@@ -75,16 +75,18 @@ aside {
 }
 
 /* Narrow screens: no room for the side panel next to the map. The buttons become a
-   column to the right of the map (up, left, right, down); the rest of the panel goes below. */
+   column overlaid on the map, centered on its right edge (up, left, right, down);
+   the rest of the panel goes below the map. */
 @media (max-width: 700px) {
-  main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
   aside { display: contents; }
-  aside > * { grid-column: 1 / -1; }
+  aside > * { grid-column: 1; }
   .map { grid-column: 1; grid-row: 1; height: auto; width: 100%; min-height: 0; }
   .pad {
-    grid-column: 2; grid-row: 1; position: sticky; top: 10px;
-    grid-template-columns: 64px; grid-template-rows: repeat(4, 64px); gap: 8px;
+    grid-column: 1; grid-row: 1; z-index: 1; justify-self: end; align-self: center; margin-right: 8px;
+    grid-template-columns: 60px; grid-template-rows: repeat(4, 60px); gap: 8px;
   }
+  .pad .btn { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
   .pad .btn { grid-column: 1; }
   .pad .btn.up { grid-row: 1; }
   .pad .btn.left { grid-row: 2; }
