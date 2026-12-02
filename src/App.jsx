@@ -330,6 +330,10 @@ function Game({ game, solo = false, onLeave }) {
         </div>
 
         <aside>
+          <div className={`timer ${running ? 'running' : ''}`}>
+            ⏱ {formatTime(elapsed)}
+            {state.startedAt === null && !won && <small>starts on the first move</small>}
+          </div>
           <div className="you">
             {solo ? (
               <>Catch the runaway dog 🐕</>
@@ -405,10 +409,6 @@ function Game({ game, solo = false, onLeave }) {
             )}
           </div>
 
-          <div className={`timer ${running ? 'running' : ''}`}>
-            ⏱ {formatTime(elapsed)}
-            {state.startedAt === null && !won && <small>starts on the first move</small>}
-          </div>
           <div className="info">
             Steps taken: <strong>{state.steps}</strong>
           </div>
