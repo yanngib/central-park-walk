@@ -106,7 +106,7 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
 
   return (
     <div className="lobby">
-      <h1>Central Park Walk</h1>
+      <h1>Central Park Chase</h1>
       <p>
         A team game for 4 players. Each player controls <strong>one direction</strong>. Together, steer the walker to
         the runaway dog as fast as you can.
@@ -277,7 +277,7 @@ function Game({ game, solo = false, onLeave }) {
     <div className="app">
       <header>
         <div>
-          <h1>Central Park Walk</h1>
+          <h1>Central Park Chase</h1>
           {solo ? (
             <p>Solo game: you control all four directions.</p>
           ) : (
