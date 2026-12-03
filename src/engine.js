@@ -4,7 +4,9 @@
 import { hopsFrom, movesFrom, neighborsOf, pathLength, pointAt, randomChallenge, vertices } from './graph.js';
 import { SPEED } from './constants.js';
 
-export const DOG_HOP_EVERY_MS = 3000; // the dog starts a new hop this often
+// How often the dog starts a new hop: players pick one of these before a round starts.
+export const DOG_HOP_CHOICES_MS = [1000, 1500, 2000, 3000, 4000, 5000];
+export const DOG_HOP_DEFAULT_MS = 3000;
 export const DOG_SPEED = 120; // map units per second...
 export const DOG_MAX_HOP_MS = 1600; // ...but a hop never lasts longer than this
 export const CATCH_RADIUS = 9; // map units between runner and dog that count as a catch
@@ -12,11 +14,12 @@ export const TICK_MS = 30; // how often callers should run tick()
 
 const vertexById = new Map(vertices.map((v) => [v.id, v]));
 
-export function createGame(round = 1) {
+export function createGame(round = 1, dogEveryMs = DOG_HOP_DEFAULT_MS) {
   const challenge = randomChallenge();
   return {
     round,
     challenge,
+    dogEveryMs, // the dog starts a new hop this often
     current: challenge.start, // runner's crossroad (or the one it left, while moving)
     moving: null, // runner's move in progress
     steps: 0,
@@ -65,6 +68,16 @@ function fleeingStep(game) {
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 
+// Change how often the dog runs. Only allowed while the clock isn't running (before the
+// first move, or once the dog is caught, so it applies to the next round). Returns the new
+// state, or null if that's not possible.
+export function setDogEvery(game, ms) {
+  if (!DOG_HOP_CHOICES_MS.includes(ms)) return null;
+  if (game.startedAt !== null && !game.caughtAt) return null;
+  if (game.dogEveryMs === ms) return null;
+  return { ...game, dogEveryMs: ms };
+}
+
 // Runner tries to move in `dir`. Returns the new state, or null if that's not possible.
 export function tryMove(game, dir, now) {
   if (game.caughtAt || game.moving) return null;
@@ -78,7 +91,7 @@ export function tryMove(game, dir, now) {
     moving,
     startedAt: firstMove ? now : game.startedAt,
     // The dog starts running away once the clock starts.
-    dog: firstMove ? { ...game.dog, nextHopAt: now + DOG_HOP_EVERY_MS } : game.dog,
+    dog: firstMove ? { ...game.dog, nextHopAt: now + game.dogEveryMs } : game.dog,
   };
 }
 
@@ -108,8 +121,8 @@ export function tick(game, now) {
   }
   if (!dog.moving && dog.nextHopAt !== null && now >= dog.nextHopAt) {
     const pick = fleeingStep({ ...next, dog });
-    const due = dog.nextHopAt + DOG_HOP_EVERY_MS;
-    const nextHopAt = due > now ? due : now + DOG_HOP_EVERY_MS;
+    const due = dog.nextHopAt + next.dogEveryMs;
+    const nextHopAt = due > now ? due : now + next.dogEveryMs;
     if (pick) {
       const moving = travel(pick.points, now, { to: pick.to });
       moving.duration = Math.min((moving.length / DOG_SPEED) * 1000, DOG_MAX_HOP_MS);

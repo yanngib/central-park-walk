@@ -9,7 +9,7 @@ import {
   hopsFrom,
   polylineStr,
 } from './graph.js';
-import { positionOf, headingOf } from './engine.js';
+import { positionOf, headingOf, DOG_HOP_CHOICES_MS } from './engine.js';
 import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
 import Dog from './Dog.jsx';
@@ -151,7 +151,7 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
 }
 
 function Game({ game, solo = false, onLeave }) {
-  const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat } = game;
+  const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat, setDogEvery } = game;
   const [showGraph, setShowGraph] = useState(false);
   const [soundOn, setSoundOn] = useState(loadSoundOn);
   const [barkAt, setBarkAt] = useState(0); // local time of the last bark, for the "Woof!" bubble
@@ -441,6 +441,20 @@ function Game({ game, solo = false, onLeave }) {
           </div>
           )}
 
+          <label className="setting" title={running ? 'Can be changed before the first move or after a catch' : undefined}>
+            Dog runs every
+            <select
+              value={state.dogEveryMs}
+              disabled={running}
+              onChange={(e) => setDogEvery(Number(e.target.value))}
+            >
+              {DOG_HOP_CHOICES_MS.map((ms) => (
+                <option key={ms} value={ms}>
+                  {ms / 1000} s
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="toggle">
             <input
               type="checkbox"

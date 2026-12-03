@@ -90,6 +90,7 @@ export function useRoom(room, name) {
     myDirs: you ? [you] : [],
     move: () => send({ type: 'move' }), // the server moves in your seat's direction
     reset: () => send({ type: 'reset' }),
+    setDogEvery: (ms) => send({ type: 'dogEvery', ms }),
     takeSeat: (seat) => send({ type: 'seat', seat }),
   };
 }

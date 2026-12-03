@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DIRECTIONS } from './graph.js';
-import { createGame, tick, tryMove, TICK_MS } from './engine.js';
+import { createGame, setDogEvery, tick, tryMove, TICK_MS } from './engine.js';
 
 const ALL_DIRS = Object.keys(DIRECTIONS);
 const SOLO_SEATS = Object.fromEntries(ALL_DIRS.map((d) => [d, { name: 'You' }]));
@@ -32,7 +32,15 @@ export function useLocalGame() {
     if (next) update(next);
   }, []);
 
-  const reset = useCallback(() => update(createGame(gameRef.current.round + 1)), []);
+  const reset = useCallback(() => {
+    const g = gameRef.current;
+    update(createGame(g.round + 1, g.dogEveryMs));
+  }, []);
+
+  const changeDogEvery = useCallback((ms) => {
+    const next = setDogEvery(gameRef.current, ms);
+    if (next) update(next);
+  }, []);
 
   return {
     state: { ...game, room: null, seats: SOLO_SEATS, players: 1 },
@@ -43,6 +51,7 @@ export function useLocalGame() {
     serverNow: Date.now,
     move,
     reset,
+    setDogEvery: changeDogEvery,
     takeSeat: () => {},
   };
 }

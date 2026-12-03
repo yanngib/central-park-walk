@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { DIRECTIONS } from '../src/graph.js';
-import { createGame, tick, tryMove, TICK_MS } from '../src/engine.js';
+import { createGame, setDogEvery, tick, tryMove, TICK_MS } from '../src/engine.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -84,7 +84,14 @@ function handleMove(room, ws) {
 }
 
 function handleReset(room) {
-  room.game = createGame(room.game.round + 1);
+  room.game = createGame(room.game.round + 1, room.game.dogEveryMs);
+  broadcastState(room);
+}
+
+function handleDogEvery(room, ms) {
+  const next = setDogEvery(room.game, ms);
+  if (!next) return;
+  room.game = next;
   broadcastState(room);
 }
 
@@ -226,6 +233,9 @@ wss.on('connection', (ws) => {
         break;
       case 'reset':
         handleReset(room);
+        break;
+      case 'dogEvery':
+        handleDogEvery(room, msg.ms);
         break;
     }
   });
