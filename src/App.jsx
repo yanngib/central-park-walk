@@ -9,7 +9,7 @@ import {
   hopsFrom,
   polylineStr,
 } from './graph.js';
-import { positionOf, headingOf, DOG_HOP_CHOICES_MS } from './engine.js';
+import { positionOf, headingOf, DOG_LEVELS } from './engine.js';
 import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
 import Dog from './Dog.jsx';
@@ -442,15 +442,15 @@ function Game({ game, solo = false, onLeave }) {
           )}
 
           <label className="setting" title={running ? 'Can be changed before the first move or after a catch' : undefined}>
-            Dog runs every
+            Level
             <select
               value={state.dogEveryMs}
               disabled={running}
               onChange={(e) => setDogEvery(Number(e.target.value))}
             >
-              {DOG_HOP_CHOICES_MS.map((ms) => (
+              {DOG_LEVELS.map(({ label, ms }) => (
                 <option key={ms} value={ms}>
-                  {ms / 1000} s
+                  {label}: dog runs every {ms / 1000} s
                 </option>
               ))}
             </select>

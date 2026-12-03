@@ -4,8 +4,12 @@
 import { hopsFrom, movesFrom, neighborsOf, pathLength, pointAt, randomChallenge, vertices } from './graph.js';
 import { SPEED } from './constants.js';
 
-// How often the dog starts a new hop: players pick one of these before a round starts.
-export const DOG_HOP_CHOICES_MS = [1000, 1500, 2000, 3000, 4000, 5000];
+// How often the dog starts a new hop: players pick a level before a round starts.
+export const DOG_LEVELS = [
+  { label: 'Easy', ms: 3000 },
+  { label: 'Moderate', ms: 1500 },
+  { label: 'Hard', ms: 1000 },
+];
 export const DOG_HOP_DEFAULT_MS = 3000;
 export const DOG_SPEED = 120; // map units per second...
 export const DOG_MAX_HOP_MS = 1600; // ...but a hop never lasts longer than this
@@ -72,7 +76,7 @@ function fleeingStep(game) {
 // first move, or once the dog is caught, so it applies to the next round). Returns the new
 // state, or null if that's not possible.
 export function setDogEvery(game, ms) {
-  if (!DOG_HOP_CHOICES_MS.includes(ms)) return null;
+  if (!DOG_LEVELS.some((l) => l.ms === ms)) return null;
   if (game.startedAt !== null && !game.caughtAt) return null;
   if (game.dogEveryMs === ms) return null;
   return { ...game, dogEveryMs: ms };
