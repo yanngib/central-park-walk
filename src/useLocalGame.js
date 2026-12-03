@@ -1,14 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DIRECTIONS } from './graph.js';
-import { createGame, setDogEvery, tick, tryMove, TICK_MS } from './engine.js';
+import { createGame, setDogEvery, tick, tryMove, DOG_HOP_DEFAULT_MS, DOG_LEVELS, TICK_MS } from './engine.js';
 
 const ALL_DIRS = Object.keys(DIRECTIONS);
 const SOLO_SEATS = Object.fromEntries(ALL_DIRS.map((d) => [d, { name: 'You' }]));
 
+// The solo level is remembered between visits (online, the room's level is shared instead).
+function loadDogEvery() {
+  try {
+    const ms = Number(localStorage.getItem('cp-solo-dog-every'));
+    return DOG_LEVELS.some((l) => l.ms === ms) ? ms : DOG_HOP_DEFAULT_MS;
+  } catch {
+    return DOG_HOP_DEFAULT_MS;
+  }
+}
+
+function saveDogEvery(ms) {
+  try {
+    localStorage.setItem('cp-solo-dog-every', String(ms));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 // Single-player game that runs entirely in the browser. Exposes the same interface as
 // useRoom (the online game), except the player owns all four directions.
 export function useLocalGame() {
-  const [game, setGame] = useState(() => createGame(1));
+  const [game, setGame] = useState(() => createGame(1, loadDogEvery()));
   const [lastPress, setLastPress] = useState(null);
   const gameRef = useRef(game);
 
@@ -39,7 +57,9 @@ export function useLocalGame() {
 
   const changeDogEvery = useCallback((ms) => {
     const next = setDogEvery(gameRef.current, ms);
-    if (next) update(next);
+    if (!next) return;
+    update(next);
+    saveDogEvery(ms);
   }, []);
 
   return {
