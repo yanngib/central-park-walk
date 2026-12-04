@@ -4,7 +4,7 @@
     "image_height": 1024,
     "coordinate_system": "image pixels (origin at top-left, x increases right, y increases down)",
     "num_vertices": 69,
-    "num_edges": 108,
+    "num_edges": 109,
     "points_per_edge": 6
   },
   "vertices": [
@@ -3700,6 +3700,37 @@
         {
           "x": 336.33,
           "y": 990.67
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "origin": 27,
+      "destination": 35,
+      "points": [
+        {
+          "x": 313.4,
+          "y": 498.8
+        },
+        {
+          "x": 299.0,
+          "y": 511.0
+        },
+        {
+          "x": 291.0,
+          "y": 532.0
+        },
+        {
+          "x": 292.5,
+          "y": 556.0
+        },
+        {
+          "x": 291.5,
+          "y": 585.0
+        },
+        {
+          "x": 287.71,
+          "y": 613.57
         }
       ]
     }
