@@ -7,8 +7,8 @@ import { SPEED } from './constants.js';
 // How often the dog starts a new hop: players pick a level before a round starts.
 export const DOG_LEVELS = [
   { label: 'Easy', ms: 3000 },
-  { label: 'Moderate', ms: 1500 },
-  { label: 'Hard', ms: 1000 },
+  { label: 'Intermediate', ms: 2000 },
+  { label: 'Hard', ms: 1500 },
 ];
 export const DOG_HOP_DEFAULT_MS = 3000;
 export const DOG_SPEED = 120; // map units per second...
