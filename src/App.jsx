@@ -14,7 +14,7 @@ import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
 import Dog from './Dog.jsx';
 import Runner from './Runner.jsx';
-import { bark, caughtSound } from './sounds.js';
+import { bark, caughtSound, preloadSounds } from './sounds.js';
 
 const edgeById = new Map(edges.map((e) => [e.id, e]));
 const SEAT_ORDER = ['up', 'left', 'right', 'down'];
@@ -190,6 +190,10 @@ function Game({ game, solo = false, onLeave }) {
     () => (runnerNode === undefined ? 0 : hopsFrom(runnerNode).get(dogNode) ?? 0),
     [runnerNode, dogNode]
   );
+
+  useEffect(() => {
+    preloadSounds();
+  }, []);
 
   // The dog barks every time it sets off on a new run.
   const dogRunId = dogMoving?.startedAt;

@@ -1,7 +1,52 @@
-// Game sounds (dog bark, catch jingle), synthesized with the Web Audio API (no sound files needed).
+// Game sounds: real dog barks (recordings in public/sounds, see CREDITS.txt) and a catch
+// jingle synthesized with the Web Audio API. Until the recordings load (or if they can't),
+// a synthesized bark stands in.
 // Browsers only allow audio after a user gesture; the dog only runs after the first
 // key press or click, so by then the audio context can start.
 let ctx = null;
+
+const BARK_URLS = [1, 2, 3, 4].map((n) => `/sounds/bark-${n}.wav`);
+let barks = []; // decoded AudioBuffers
+let preloading = null;
+
+// Fetch and decode the bark recordings. Decoding uses an offline context, so it can run
+// before any user gesture; the buffers then play in the real context.
+export function preloadSounds() {
+  if (preloading) return preloading;
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) return (preloading = Promise.resolve());
+  const decoder = new Offline(1, 1, 44100);
+  preloading = Promise.all(
+    BARK_URLS.map((url) =>
+      fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(url))))
+        .then((data) => decoder.decodeAudioData(data))
+    )
+  )
+    .then((buffers) => {
+      barks = buffers;
+    })
+    .catch(() => {
+      /* keep the synthesized bark */
+    });
+  return preloading;
+}
+
+// Play a recorded bark at time `at`; `rate` > 1 makes it higher and shorter.
+function playRecorded(ac, buffer, at, rate, volume = 0.8) {
+  const src = ac.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = rate;
+  const gain = ac.createGain();
+  gain.gain.value = volume;
+  src.connect(gain).connect(ac.destination);
+  src.start(at);
+}
+
+const randomBark = (except) => {
+  const pool = barks.length > 1 ? barks.filter((b) => b !== except) : barks;
+  return pool[Math.floor(Math.random() * pool.length)];
+};
 
 function audio() {
   if (!ctx) {
@@ -51,10 +96,17 @@ export function bark() {
   try {
     const ac = audio();
     if (!ac) return;
-    const pitch = 0.9 + Math.random() * 0.25;
+    const pitch = 0.92 + Math.random() * 0.18;
     const now = ac.currentTime + 0.01;
+    const double = Math.random() < 0.4;
+    if (barks.length) {
+      const first = randomBark();
+      playRecorded(ac, first, now, pitch);
+      if (double) playRecorded(ac, randomBark(first), now + 0.26 / pitch, pitch * 1.04);
+      return;
+    }
     woof(ac, now, pitch);
-    if (Math.random() < 0.4) woof(ac, now + 0.2, pitch * 1.05);
+    if (double) woof(ac, now + 0.2, pitch * 1.05);
   } catch {
     /* audio unavailable: stay silent */
   }
@@ -83,7 +135,9 @@ export function caughtSound() {
     const now = ac.currentTime + 0.01;
     [523.25, 659.25, 783.99].forEach((f, i) => note(ac, now + i * 0.09, f, 0.14)); // C5 E5 G5
     note(ac, now + 0.27, 1046.5, 0.45); // C6, held
-    woof(ac, now + 0.55, 1.5);
+    // The dog's happy yip: a real bark sped up, or the synthesized one.
+    if (barks.length) playRecorded(ac, randomBark(), now + 0.55, 1.4, 0.7);
+    else woof(ac, now + 0.55, 1.5);
   } catch {
     /* audio unavailable: stay silent */
   }
