@@ -1,3 +1,9 @@
-bark-1.wav … bark-4.wav: single barks cut (and level-matched) from
-"dog barking mono" by HaelDB, OpenGameArt.org, licensed CC0 (public domain):
-https://opengameart.org/content/dog-barking-mono
+All sounds are CC0 (public domain) recordings from OpenGameArt.org, cut into single calls
+and level-matched.
+
+bark-1.wav … bark-4.wav: from "dog barking mono" by HaelDB
+  https://opengameart.org/content/dog-barking-mono
+meow-1.wav: from "Kitten Mew" by AntumDeluge
+  https://opengameart.org/content/kitten-mew
+meow-2.wav, meow-3.wav: from "Cat Purr & Meow" (cat_mewfood.wav, cat_softmew.wav) by Kerzoven
+  https://opengameart.org/content/cat-purr-meow

@@ -13,8 +13,9 @@ import { positionOf, headingOf, DOG_LEVELS } from './engine.js';
 import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
 import Dog from './Dog.jsx';
+import Cat from './Cat.jsx';
 import Runner from './Runner.jsx';
-import { bark, caughtSound, preloadSounds } from './sounds.js';
+import { call, caughtSound, preloadSounds } from './sounds.js';
 
 const edgeById = new Map(edges.map((e) => [e.id, e]));
 const SEAT_ORDER = ['up', 'left', 'right', 'down'];
@@ -72,6 +73,29 @@ function saveSoundOn(on) {
   }
 }
 
+// What runs away: each player picks for their own screen (and sounds).
+const ANIMALS = {
+  dog: { name: 'dog', emoji: '🐕', label: 'Dog' },
+  cat: { name: 'cat', emoji: '🐈', label: 'Cat' },
+};
+
+function loadAnimal() {
+  try {
+    const kind = localStorage.getItem('cp-animal');
+    return kind in ANIMALS ? kind : 'dog';
+  } catch {
+    return 'dog';
+  }
+}
+
+function saveAnimal(kind) {
+  try {
+    localStorage.setItem('cp-animal', kind);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 function randomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
@@ -123,7 +147,7 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
       <h1>Central Park Chase</h1>
       <p>
         A team game for 2 or 4 players. Each player controls <strong>only some directions</strong>: one each with 4
-        players, two each with 2. Together, steer the walker to the runaway dog as fast as you can.
+        players, two each with 2. Together, steer the walker to the runaway dog (or cat) as fast as you can.
       </p>
       <form
         onSubmit={(e) => {
@@ -169,7 +193,9 @@ function Game({ game, solo = false, onLeave }) {
     game;
   const [showGraph, setShowGraph] = useState(false);
   const [soundOn, setSoundOn] = useState(loadSoundOn);
-  const [barkAt, setBarkAt] = useState(0); // local time of the last bark, for the "Woof!" bubble
+  const [animalKind, setAnimalKind] = useState(loadAnimal);
+  const animal = ANIMALS[animalKind];
+  const [callAt, setCallAt] = useState(0); // local time of the last bark/meow, for the speech bubble
   const [pressedLocal, setPressedLocal] = useState(null); // your direction whose key is held
   const [flash, setFlash] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -195,19 +221,19 @@ function Game({ game, solo = false, onLeave }) {
     preloadSounds();
   }, []);
 
-  // The dog barks every time it sets off on a new run.
+  // The animal barks (or meows) every time it sets off on a new run.
   const dogRunId = dogMoving?.startedAt;
   useEffect(() => {
     if (dogRunId === undefined) return;
-    setBarkAt(Date.now());
-    if (soundOn) bark();
-  }, [dogRunId]); // eslint-disable-line react-hooks/exhaustive-deps -- bark once per run
+    setCallAt(Date.now());
+    if (soundOn) call(animalKind);
+  }, [dogRunId]); // eslint-disable-line react-hooks/exhaustive-deps -- once per run
 
-  // A jingle when the dog gets caught (not when you join a room where it already was).
+  // A jingle when the animal gets caught (not when you join a room where it already was).
   const wonRef = useRef(null);
   useEffect(() => {
     if (!state) return;
-    if (won && wonRef.current === false && soundOn) caughtSound();
+    if (won && wonRef.current === false && soundOn) caughtSound(animalKind);
     wonRef.current = won;
   }, [state, won]); // eslint-disable-line react-hooks/exhaustive-deps -- play on the catch only
 
@@ -348,13 +374,11 @@ function Game({ game, solo = false, onLeave }) {
             ))}
             {showGraph &&
               vertices.map((v) => <circle key={v.id} className="vertex" cx={v.x} cy={v.y} r={3} />)}
-            <Dog
-              x={dogPos.x}
-              y={dogPos.y}
-              facing={dogFacing}
-              caught={won}
-              barking={!won && Date.now() - barkAt < 700}
-            />
+            {animalKind === 'cat' ? (
+              <Cat x={dogPos.x} y={dogPos.y} facing={dogFacing} caught={won} meowing={!won && Date.now() - callAt < 900} />
+            ) : (
+              <Dog x={dogPos.x} y={dogPos.y} facing={dogFacing} caught={won} barking={!won && Date.now() - callAt < 700} />
+            )}
             <Runner x={pos.x} y={pos.y} facing={facing} running={!!moving} />
           </svg>
         </div>
@@ -366,7 +390,9 @@ function Game({ game, solo = false, onLeave }) {
           </div>
           <div className="you">
             {solo ? (
-              <>Catch the runaway dog 🐕</>
+              <>
+                Catch the runaway {animal.name} {animal.emoji}
+              </>
             ) : you ? (
               <>
                 You control <DirList dirs={myDirs} names />
@@ -429,7 +455,7 @@ function Game({ game, solo = false, onLeave }) {
           <div className={`goal ${won ? 'won' : ''}`}>
             {won ? (
               <>
-                <strong>🎉 {solo ? 'You' : 'Team'} caught the dog!</strong>
+                <strong>🎉 {solo ? 'You' : 'Team'} caught the {animal.name}!</strong>
                 <span>
                   Time <strong className="time">{formatTime(elapsed)}</strong>
                 </span>
@@ -439,11 +465,13 @@ function Game({ game, solo = false, onLeave }) {
               </>
             ) : (
               <>
-                <strong>Catch the dog 🐕</strong>
+                <strong>
+                  Catch the {animal.name} {animal.emoji}
+                </strong>
                 <span>
                   {state.startedAt === null
-                    ? `The dog is ${dogDistance} paths away. It starts running when you move!`
-                    : `The dog is ${dogDistance} path${dogDistance === 1 ? '' : 's'} away`}
+                    ? `The ${animal.name} is ${dogDistance} paths away. It starts running when you move!`
+                    : `The ${animal.name} is ${dogDistance} path${dogDistance === 1 ? '' : 's'} away`}
                 </span>
               </>
             )}
@@ -505,7 +533,23 @@ function Game({ game, solo = false, onLeave }) {
             >
               {DOG_LEVELS.map(({ label, ms }) => (
                 <option key={ms} value={ms}>
-                  {label}: dog runs every {ms / 1000} s
+                  {label}: {animal.name} runs every {ms / 1000} s
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="setting">
+            Chase a
+            <select
+              value={animalKind}
+              onChange={(e) => {
+                setAnimalKind(e.target.value);
+                saveAnimal(e.target.value);
+              }}
+            >
+              {Object.entries(ANIMALS).map(([kind, a]) => (
+                <option key={kind} value={kind}>
+                  {a.emoji} {a.label}
                 </option>
               ))}
             </select>

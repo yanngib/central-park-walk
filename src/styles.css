@@ -223,6 +223,18 @@ button.link { border: none; background: none; color: var(--accent); cursor: poin
 @media (prefers-reduced-motion: reduce) {
   .dog *, .dog-halo { animation: none !important; }
 }
+/* The cat: same parts as the dog, in grey tabby with pink ears and nose. */
+.cat .dog-fur { fill: #a3a3ab; stroke: #3d3d45; }
+.cat .dog-leg.near, .cat .dog-tail { stroke: #85858e; }
+.cat .dog-leg.far { stroke: #5e5e66; }
+.cat .dog-tail { animation-duration: 0.6s; }
+.cat-stripe, .cat-whisker { fill: none; stroke: #3d3d45; stroke-linecap: round; }
+.cat-stripe { stroke-width: 0.7; }
+.cat-whisker { stroke-width: 0.3; }
+.cat-ear { fill: #a3a3ab; stroke: #3d3d45; stroke-width: 0.8; stroke-linejoin: round; }
+.cat-ear-inner, .cat-nose { fill: #e48a98; }
+.cat .dog-woof rect, .cat .dog-woof path { stroke: #3d3d45; }
+.cat .dog-woof text { fill: #3d3d45; }
 
 /* ---- Runner (the player's walker) ---- */
 .runner-halo { fill: rgba(214, 54, 47, 0.18); stroke: rgba(214, 54, 47, 0.7); stroke-width: 1.2; }

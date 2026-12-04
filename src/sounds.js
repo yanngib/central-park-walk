@@ -1,52 +1,44 @@
-// Game sounds: real dog barks (recordings in public/sounds, see CREDITS.txt) and a catch
-// jingle synthesized with the Web Audio API. Until the recordings load (or if they can't),
-// a synthesized bark stands in.
-// Browsers only allow audio after a user gesture; the dog only runs after the first
+// Game sounds: real dog barks and cat meows (recordings in public/sounds, see CREDITS.txt)
+// and a catch jingle synthesized with the Web Audio API. Until the recordings load (or if
+// they can't), a synthesized woof or mew stands in.
+// Browsers only allow audio after a user gesture; the animal only runs after the first
 // key press or click, so by then the audio context can start.
 let ctx = null;
 
-const BARK_URLS = [1, 2, 3, 4].map((n) => `/sounds/bark-${n}.wav`);
-let barks = []; // decoded AudioBuffers
+// For each animal: its recordings, and how it sounds off.
+const ANIMALS = {
+  // Sometimes "woof-woof!"; barks are short, so the second follows quickly.
+  dog: { urls: [1, 2, 3, 4].map((n) => `/sounds/bark-${n}.wav`), doubleChance: 0.4, synth: woof },
+  // Meows are long, so a second one is rare.
+  cat: { urls: [1, 2, 3].map((n) => `/sounds/meow-${n}.wav`), doubleChance: 0.1, synth: mew },
+};
+const recordings = { dog: [], cat: [] }; // decoded AudioBuffers
 let preloading = null;
 
-// Fetch and decode the bark recordings. Decoding uses an offline context, so it can run
+// Fetch and decode the recordings. Decoding uses an offline context, so it can run
 // before any user gesture; the buffers then play in the real context.
 export function preloadSounds() {
   if (preloading) return preloading;
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!Offline) return (preloading = Promise.resolve());
   const decoder = new Offline(1, 1, 44100);
+  const load = (url) =>
+    fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(url))))
+      .then((data) => decoder.decodeAudioData(data));
   preloading = Promise.all(
-    BARK_URLS.map((url) =>
-      fetch(url)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(url))))
-        .then((data) => decoder.decodeAudioData(data))
+    Object.entries(ANIMALS).map(([kind, { urls }]) =>
+      Promise.all(urls.map(load))
+        .then((buffers) => {
+          recordings[kind] = buffers;
+        })
+        .catch(() => {
+          /* keep the synthesized sound for this animal */
+        })
     )
-  )
-    .then((buffers) => {
-      barks = buffers;
-    })
-    .catch(() => {
-      /* keep the synthesized bark */
-    });
+  );
   return preloading;
 }
-
-// Play a recorded bark at time `at`; `rate` > 1 makes it higher and shorter.
-function playRecorded(ac, buffer, at, rate, volume = 0.8) {
-  const src = ac.createBufferSource();
-  src.buffer = buffer;
-  src.playbackRate.value = rate;
-  const gain = ac.createGain();
-  gain.gain.value = volume;
-  src.connect(gain).connect(ac.destination);
-  src.start(at);
-}
-
-const randomBark = (except) => {
-  const pool = barks.length > 1 ? barks.filter((b) => b !== except) : barks;
-  return pool[Math.floor(Math.random() * pool.length)];
-};
 
 function audio() {
   if (!ctx) {
@@ -56,6 +48,23 @@ function audio() {
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
+}
+
+// Play a recording at time `at`; `rate` > 1 makes it higher and shorter. Returns when it ends.
+function playRecorded(ac, buffer, at, rate, volume = 0.8) {
+  const src = ac.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = rate;
+  const gain = ac.createGain();
+  gain.gain.value = volume;
+  src.connect(gain).connect(ac.destination);
+  src.start(at);
+  return at + buffer.duration / rate;
+}
+
+function pick(list, except) {
+  const pool = list.length > 1 ? list.filter((b) => b !== except) : list;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 // One "woof": a pitch-dropping buzzy tone plus a puff of noise, shaped by a quick envelope.
@@ -91,25 +100,28 @@ function woof(ac, at, pitch) {
   noise.start(at);
 }
 
-// "Woof!" (sometimes "woof-woof!"), with a little random pitch so it doesn't sound canned.
-export function bark() {
-  try {
-    const ac = audio();
-    if (!ac) return;
-    const pitch = 0.92 + Math.random() * 0.18;
-    const now = ac.currentTime + 0.01;
-    const double = Math.random() < 0.4;
-    if (barks.length) {
-      const first = randomBark();
-      playRecorded(ac, first, now, pitch);
-      if (double) playRecorded(ac, randomBark(first), now + 0.26 / pitch, pitch * 1.04);
-      return;
-    }
-    woof(ac, now, pitch);
-    if (double) woof(ac, now + 0.2, pitch * 1.05);
-  } catch {
-    /* audio unavailable: stay silent */
-  }
+// One synthesized "mew": a soft tone that rises then falls, with a little vibrato.
+function mew(ac, at, pitch) {
+  const out = ac.createGain();
+  out.gain.setValueAtTime(0.0001, at);
+  out.gain.exponentialRampToValueAtTime(0.25, at + 0.05);
+  out.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+  out.connect(ac.destination);
+  const osc = ac.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(600 * pitch, at);
+  osc.frequency.exponentialRampToValueAtTime(950 * pitch, at + 0.15);
+  osc.frequency.exponentialRampToValueAtTime(520 * pitch, at + 0.48);
+  const vibrato = ac.createOscillator();
+  const depth = ac.createGain();
+  vibrato.frequency.value = 7;
+  depth.gain.value = 12 * pitch;
+  vibrato.connect(depth).connect(osc.frequency);
+  osc.connect(out);
+  osc.start(at);
+  vibrato.start(at);
+  osc.stop(at + 0.52);
+  vibrato.stop(at + 0.52);
 }
 
 // One soft chiptune note.
@@ -127,17 +139,41 @@ function note(ac, at, freq, length) {
   osc.stop(at + length + 0.02);
 }
 
-// Caught! A quick rising arpeggio, then a happy high "yip" from the dog.
-export function caughtSound() {
+// The animal sounds off (dog: "Woof!", cat: "Meow!"), sometimes twice, with a little
+// random pitch so it doesn't sound canned.
+export function call(kind = 'dog') {
+  try {
+    const ac = audio();
+    const animal = ANIMALS[kind];
+    if (!ac || !animal) return;
+    const pitch = 0.92 + Math.random() * 0.18;
+    const now = ac.currentTime + 0.01;
+    const twice = Math.random() < animal.doubleChance;
+    const clips = recordings[kind];
+    if (clips.length) {
+      const first = pick(clips);
+      const end = playRecorded(ac, first, now, pitch);
+      if (twice) playRecorded(ac, pick(clips, first), end - 0.06, pitch * 1.04);
+      return;
+    }
+    animal.synth(ac, now, pitch);
+    if (twice) animal.synth(ac, now + (kind === 'cat' ? 0.55 : 0.2), pitch * 1.05);
+  } catch {
+    /* audio unavailable: stay silent */
+  }
+}
+
+// Caught! A quick rising arpeggio, then a happy high call from the animal.
+export function caughtSound(kind = 'dog') {
   try {
     const ac = audio();
     if (!ac) return;
     const now = ac.currentTime + 0.01;
     [523.25, 659.25, 783.99].forEach((f, i) => note(ac, now + i * 0.09, f, 0.14)); // C5 E5 G5
     note(ac, now + 0.27, 1046.5, 0.45); // C6, held
-    // The dog's happy yip: a real bark sped up, or the synthesized one.
-    if (barks.length) playRecorded(ac, randomBark(), now + 0.55, 1.4, 0.7);
-    else woof(ac, now + 0.55, 1.5);
+    const clips = recordings[kind] ?? [];
+    if (clips.length) playRecorded(ac, pick(clips), now + 0.55, kind === 'cat' ? 1.25 : 1.4, 0.7);
+    else (ANIMALS[kind]?.synth ?? woof)(ac, now + 0.55, 1.5);
   } catch {
     /* audio unavailable: stay silent */
   }
