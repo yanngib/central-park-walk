@@ -1,4 +1,4 @@
-// Small dog bark, synthesized with the Web Audio API (no sound file needed).
+// Game sounds (dog bark, catch jingle), synthesized with the Web Audio API (no sound files needed).
 // Browsers only allow audio after a user gesture; the dog only runs after the first
 // key press or click, so by then the audio context can start.
 let ctx = null;
@@ -55,6 +55,35 @@ export function bark() {
     const now = ac.currentTime + 0.01;
     woof(ac, now, pitch);
     if (Math.random() < 0.4) woof(ac, now + 0.2, pitch * 1.05);
+  } catch {
+    /* audio unavailable: stay silent */
+  }
+}
+
+// One soft chiptune note.
+function note(ac, at, freq, length) {
+  const out = ac.createGain();
+  out.gain.setValueAtTime(0.0001, at);
+  out.gain.exponentialRampToValueAtTime(0.18, at + 0.01);
+  out.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  out.connect(ac.destination);
+  const osc = ac.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(freq, at);
+  osc.connect(out);
+  osc.start(at);
+  osc.stop(at + length + 0.02);
+}
+
+// Caught! A quick rising arpeggio, then a happy high "yip" from the dog.
+export function caughtSound() {
+  try {
+    const ac = audio();
+    if (!ac) return;
+    const now = ac.currentTime + 0.01;
+    [523.25, 659.25, 783.99].forEach((f, i) => note(ac, now + i * 0.09, f, 0.14)); // C5 E5 G5
+    note(ac, now + 0.27, 1046.5, 0.45); // C6, held
+    woof(ac, now + 0.55, 1.5);
   } catch {
     /* audio unavailable: stay silent */
   }

@@ -14,7 +14,7 @@ import { useRoom } from './useRoom.js';
 import { useLocalGame } from './useLocalGame.js';
 import Dog from './Dog.jsx';
 import Runner from './Runner.jsx';
-import { bark } from './bark.js';
+import { bark, caughtSound } from './sounds.js';
 
 const edgeById = new Map(edges.map((e) => [e.id, e]));
 const SEAT_ORDER = ['up', 'left', 'right', 'down'];
@@ -198,6 +198,14 @@ function Game({ game, solo = false, onLeave }) {
     setBarkAt(Date.now());
     if (soundOn) bark();
   }, [dogRunId]); // eslint-disable-line react-hooks/exhaustive-deps -- bark once per run
+
+  // A jingle when the dog gets caught (not when you join a room where it already was).
+  const wonRef = useRef(null);
+  useEffect(() => {
+    if (!state) return;
+    if (won && wonRef.current === false && soundOn) caughtSound();
+    wonRef.current = won;
+  }, [state, won]); // eslint-disable-line react-hooks/exhaustive-deps -- play on the catch only
 
   // Re-render every frame while the walker moves or the clock runs.
   useEffect(() => {
@@ -507,7 +515,7 @@ function Game({ game, solo = false, onLeave }) {
                 saveSoundOn(e.target.checked);
               }}
             />
-            Dog barks (sound)
+            Sounds
           </label>
           <label className="toggle">
             <input type="checkbox" checked={showGraph} onChange={(e) => setShowGraph(e.target.checked)} />
