@@ -3,7 +3,7 @@ import { DIRECTIONS } from './graph.js';
 import { createGame, setDogEvery, tick, tryMove, DOG_HOP_DEFAULT_MS, DOG_LEVELS, TICK_MS } from './engine.js';
 
 const ALL_DIRS = Object.keys(DIRECTIONS);
-const SOLO_SEATS = Object.fromEntries(ALL_DIRS.map((d) => [d, { name: 'You' }]));
+const SOLO_SEATS = [{ id: 'solo', dirs: ALL_DIRS, name: 'You' }];
 
 // The solo level is remembered between visits (online, the room's level is shared instead).
 function loadDogEvery() {
@@ -63,7 +63,7 @@ export function useLocalGame() {
   }, []);
 
   return {
-    state: { ...game, room: null, seats: SOLO_SEATS, players: 1 },
+    state: { ...game, room: null, playerCount: 1, seats: SOLO_SEATS, players: 1 },
     you: null,
     myDirs: ALL_DIRS,
     connected: true,
@@ -73,5 +73,6 @@ export function useLocalGame() {
     reset,
     setDogEvery: changeDogEvery,
     takeSeat: () => {},
+    setPlayerCount: () => {},
   };
 }

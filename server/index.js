@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { changeDogEvery, changeSeat, joinRoom, leaveRoom, move, reset, roomCount, send } from './rooms.js';
+import { changeDogEvery, changePlayerCount, changeSeat, joinRoom, leaveRoom, move, reset, roomCount, send } from './rooms.js';
 import { staticHandler } from './static.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -36,9 +36,10 @@ const cleanRoomCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0
 // Messages that need the client to be in a room.
 const roomHandlers = {
   seat: (ws, msg) => changeSeat(ws, msg.seat),
-  move: (ws) => move(ws),
+  move: (ws, msg) => move(ws, msg.dir),
   reset: (ws) => reset(ws),
   dogEvery: (ws, msg) => changeDogEvery(ws, msg.ms),
+  players: (ws, msg) => changePlayerCount(ws, msg.count),
 };
 
 function handleMessage(ws, msg) {

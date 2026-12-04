@@ -25,6 +25,20 @@ const KEY_TO_DIR = {
   w: 'up', s: 'down', a: 'left', d: 'right',
 };
 const KEY_LABEL = { up: '↑', down: '↓', left: '←', right: '→' };
+const PLAYER_COUNTS = [2, 4];
+
+// Directions in pad order, each in its own colour.
+function DirList({ dirs, names = false }) {
+  return SEAT_ORDER.filter((d) => dirs.includes(d)).map((d, i) => (
+    <span key={d}>
+      {i > 0 && (names ? ' & ' : ' ')}
+      <strong className={`dir-text dir-${d}`}>
+        {DIRECTIONS[d].label}
+        {names && ` ${DIRECTIONS[d].name}`}
+      </strong>
+    </span>
+  ));
+}
 
 function loadName() {
   try {
@@ -108,8 +122,8 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
     <div className="lobby">
       <h1>Central Park Chase</h1>
       <p>
-        A team game for 4 players. Each player controls <strong>one direction</strong>. Together, steer the walker to
-        the runaway dog as fast as you can.
+        A team game for 2 or 4 players. Each player controls <strong>only some directions</strong>: one each with 4
+        players, two each with 2. Together, steer the walker to the runaway dog as fast as you can.
       </p>
       <form
         onSubmit={(e) => {
@@ -140,7 +154,7 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
           Join game
         </button>
       </form>
-      <p className="muted">Share the room code (or the page link once you're in) with your 3 teammates.</p>
+      <p className="muted">Share the room code (or the page link once you're in) with your teammates.</p>
       <div className="divider">or</div>
       <button type="button" className="solo" onClick={onSolo}>
         Play solo
@@ -151,7 +165,8 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
 }
 
 function Game({ game, solo = false, onLeave }) {
-  const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat, setDogEvery } = game;
+  const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat, setDogEvery, setPlayerCount } =
+    game;
   const [showGraph, setShowGraph] = useState(false);
   const [soundOn, setSoundOn] = useState(loadSoundOn);
   const [barkAt, setBarkAt] = useState(0); // local time of the last bark, for the "Woof!" bubble
@@ -261,7 +276,10 @@ function Game({ game, solo = false, onLeave }) {
   const facing = turn(facingRef, headingOf(state, now));
   const dogFacing = turn(dogFacingRef, headingOf(state.dog, now));
   const elapsed = state.startedAt === null ? 0 : (state.finishedAt ?? Math.max(now, state.startedAt)) - state.startedAt;
-  const seatedCount = SEAT_ORDER.filter((s) => state.seats[s]).length;
+  const seatedCount = state.seats.filter((s) => s.name).length;
+  const ownerOf = (dir) => state.seats.find((s) => s.dirs.includes(dir));
+  // With 2 players you only see your own buttons (spectators still see all four).
+  const padDirs = !solo && state.playerCount === 2 && you ? SEAT_ORDER.filter((d) => myDirs.includes(d)) : SEAT_ORDER;
 
   const copyLink = async () => {
     try {
@@ -282,7 +300,7 @@ function Game({ game, solo = false, onLeave }) {
             <p>Solo game: you control all four directions.</p>
           ) : (
             <p>
-              Room <strong>{state.room}</strong> · {seatedCount}/4 directions taken
+              Room <strong>{state.room}</strong> · {seatedCount}/{state.playerCount} players
               {!connected && <span className="offline"> · reconnecting…</span>}
             </p>
           )}
@@ -339,19 +357,16 @@ function Game({ game, solo = false, onLeave }) {
               <>Catch the runaway dog 🐕</>
             ) : you ? (
               <>
-                You control{' '}
-                <strong className={`dir-text dir-${you}`}>
-                  {DIRECTIONS[you].label} {DIRECTIONS[you].name}
-                </strong>
+                You control <DirList dirs={myDirs} names />
               </>
             ) : (
-              <>You're watching. Pick a free direction below to play.</>
+              <>You're watching. Pick a free seat below to play.</>
             )}
           </div>
 
           <div className="pad">
-            {SEAT_ORDER.map((dir) => {
-              const seat = state.seats[dir];
+            {padDirs.map((dir) => {
+              const seat = ownerOf(dir);
               const mine = myDirs.includes(dir);
               const available = !!moves[dir];
               const flashing = flash?.dir === dir ? (flash.ok ? 'flash-ok' : 'flash-no') : '';
@@ -365,10 +380,10 @@ function Game({ game, solo = false, onLeave }) {
                   className={classes}
                   disabled={!mine || !available}
                   onClick={mine ? () => move(dir) : undefined}
-                  aria-label={`${DIRECTIONS[dir].name}${seat ? ` (${seat.name})` : ' (free)'}`}
+                  aria-label={`${DIRECTIONS[dir].name}${seat?.name ? ` (${seat.name})` : ' (free)'}`}
                 >
                   <span className="arrow">{DIRECTIONS[dir].label}</span>
-                  <span className="who">{solo ? DIRECTIONS[dir].name : mine ? 'You' : seat ? seat.name : 'free'}</span>
+                  <span className="who">{solo ? DIRECTIONS[dir].name : mine ? 'You' : seat?.name ?? 'free'}</span>
                 </button>
               );
             })}
@@ -381,7 +396,20 @@ function Game({ game, solo = false, onLeave }) {
           )}
           {!solo && you && (
             <p className="keys-hint">
-              Press <kbd>{KEY_LABEL[you]}</kbd> or <kbd>Space</kbd> to go {DIRECTIONS[you].name.toLowerCase()}.
+              {myDirs.length === 1 ? (
+                <>
+                  Press <kbd>{KEY_LABEL[myDirs[0]]}</kbd> or <kbd>Space</kbd> to go{' '}
+                  {DIRECTIONS[myDirs[0]].name.toLowerCase()}.
+                </>
+              ) : (
+                <>
+                  Use{' '}
+                  {SEAT_ORDER.filter((d) => myDirs.includes(d)).map((d) => (
+                    <kbd key={d}>{KEY_LABEL[d]}</kbd>
+                  ))}{' '}
+                  to move.
+                </>
+              )}{' '}
               Lit buttons show who can move right now.
             </p>
           )}
@@ -416,17 +444,16 @@ function Game({ game, solo = false, onLeave }) {
           {!solo && (
           <div className="seats">
             <h2>Team</h2>
-            {SEAT_ORDER.map((dir) => {
-              const seat = state.seats[dir];
-              const mine = dir === you;
+            {state.seats.map((seat) => {
+              const mine = seat.id === you;
               return (
-                <div key={dir} className="seat">
-                  <span className={`dir-text dir-${dir}`}>
-                    {DIRECTIONS[dir].label} {DIRECTIONS[dir].name}
+                <div key={seat.id} className="seat">
+                  <span>
+                    <DirList dirs={seat.dirs} names={seat.dirs.length === 1} />
                   </span>
-                  <span className="seat-name">{seat ? (mine ? `${seat.name} (you)` : seat.name) : '—'}</span>
-                  {!seat && (
-                    <button className="link" onClick={() => takeSeat(dir)}>
+                  <span className="seat-name">{seat.name ? (mine ? `${seat.name} (you)` : seat.name) : '—'}</span>
+                  {!seat.name && (
+                    <button className="link" onClick={() => takeSeat(seat.id)}>
                       {you ? 'Switch' : 'Take'}
                     </button>
                   )}
@@ -441,6 +468,22 @@ function Game({ game, solo = false, onLeave }) {
           </div>
           )}
 
+          {!solo && (
+            <label className="setting" title={running ? 'Can be changed before the first move or after a catch' : undefined}>
+              Players
+              <select
+                value={state.playerCount}
+                disabled={running}
+                onChange={(e) => setPlayerCount(Number(e.target.value))}
+              >
+                {PLAYER_COUNTS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} players: {4 / n} direction{n === 4 ? '' : 's'} each
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="setting" title={running ? 'Can be changed before the first move or after a catch' : undefined}>
             Level
             <select

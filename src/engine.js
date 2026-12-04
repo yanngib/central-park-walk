@@ -75,9 +75,14 @@ function fleeingStep(game) {
 // Change how often the dog runs. Only allowed while the clock isn't running (before the
 // first move, or once the dog is caught, so it applies to the next round). Returns the new
 // state, or null if that's not possible.
+// True while the clock runs: room settings can't change then.
+export function isRunning(game) {
+  return game.startedAt !== null && !game.caughtAt;
+}
+
 export function setDogEvery(game, ms) {
   if (!DOG_LEVELS.some((l) => l.ms === ms)) return null;
-  if (game.startedAt !== null && !game.caughtAt) return null;
+  if (isRunning(game)) return null;
   if (game.dogEveryMs === ms) return null;
   return { ...game, dogEveryMs: ms };
 }

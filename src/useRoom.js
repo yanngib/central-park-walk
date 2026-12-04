@@ -87,10 +87,11 @@ export function useRoom(room, name) {
     connected,
     lastPress,
     serverNow,
-    myDirs: you ? [you] : [],
-    move: () => send({ type: 'move' }), // the server moves in your seat's direction
+    myDirs: state?.seats.find((s) => s.id === you)?.dirs ?? [],
+    move: (dir) => send({ type: 'move', dir }), // the server checks it's one of your seat's
     reset: () => send({ type: 'reset' }),
     setDogEvery: (ms) => send({ type: 'dogEvery', ms }),
+    setPlayerCount: (count) => send({ type: 'players', count }),
     takeSeat: (seat) => send({ type: 'seat', seat }),
   };
 }
