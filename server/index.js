@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { changeDogEvery, changePlayerCount, changeSeat, joinRoom, leaveRoom, move, reset, roomCount, send } from './rooms.js';
 import { staticHandler } from './static.js';
+import { logActivity, newSessionId } from './activity.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -51,6 +52,7 @@ function handleMessage(ws, msg) {
       return;
     }
     case 'leave':
+      ws.endReason = 'left';
       leaveRoom(ws);
       ws.close();
       return;
@@ -72,6 +74,7 @@ const heartbeat = setInterval(() => {
   const now = Date.now();
   for (const ws of wss.clients) {
     if (!ws.isAlive || now - ws.lastSeen > CLIENT_TIMEOUT_MS) {
+      ws.endReason = 'timeout';
       leaveRoom(ws);
       ws.terminate();
       continue;
@@ -82,8 +85,19 @@ const heartbeat = setInterval(() => {
 }, HEARTBEAT_MS);
 wss.on('close', () => clearInterval(heartbeat));
 
-wss.on('connection', (ws) => {
-  Object.assign(ws, { isAlive: true, lastSeen: Date.now(), room: null, seat: null, name: 'Player' });
+wss.on('connection', (ws, req) => {
+  Object.assign(ws, {
+    isAlive: true,
+    lastSeen: Date.now(),
+    room: null,
+    seat: null,
+    name: 'Player',
+    session: newSessionId(),
+    connectedAt: Date.now(),
+    moves: 0, // accepted moves this connection
+    blocked: 0, // moves refused (no path that way, or runner still moving)
+  });
+  logActivity('connect', { session: ws.session, origin: req.headers.origin ?? null });
   ws.on('pong', () => {
     ws.isAlive = true;
   });
@@ -97,7 +111,16 @@ wss.on('connection', (ws) => {
     }
     if (msg && typeof msg === 'object') handleMessage(ws, msg);
   });
-  ws.on('close', () => leaveRoom(ws));
+  ws.on('close', () => {
+    leaveRoom(ws);
+    logActivity('disconnect', {
+      session: ws.session,
+      reason: ws.endReason ?? 'closed',
+      durationMs: Date.now() - ws.connectedAt,
+      moves: ws.moves,
+      blocked: ws.blocked,
+    });
+  });
 });
 
 server.listen(PORT, () => {

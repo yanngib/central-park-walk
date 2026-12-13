@@ -4,6 +4,7 @@
 // A seat may only move the walker in its own directions.
 import { DIRECTIONS } from '../src/graph.js';
 import { createGame, isRunning, setDogEvery, tick, tryMove, TICK_MS } from '../src/engine.js';
+import { logActivity } from './activity.js';
 
 const DIRS = Object.keys(DIRECTIONS);
 const PLAYER_COUNTS = [2, 4];
@@ -71,9 +72,28 @@ function broadcastEvent(room, event) {
   for (const ws of room.clients) send(ws, { type: 'event', ...event });
 }
 
+const playersIn = (room) => room.seats.filter((s) => s.ws).map((s) => s.ws.name);
+
+// Log the moments a round's clock starts and stops.
+function logRoundChange(room, prev, next) {
+  const round = { room: room.code, round: next.round, dogEveryMs: next.dogEveryMs, playerCount: room.playerCount };
+  if (prev.startedAt === null && next.startedAt !== null) {
+    logActivity('round_start', { ...round, players: playersIn(room) });
+  }
+  if (!prev.caughtAt && next.caughtAt) {
+    logActivity('caught', {
+      ...round,
+      players: playersIn(room),
+      steps: next.steps,
+      durationMs: next.finishedAt - next.startedAt,
+    });
+  }
+}
+
 // Replace the room's game with `next` (if there is one) and tell everyone.
 function applyGame(room, next) {
   if (!next || next === room.game) return;
+  logRoundChange(room, room.game, next);
   room.game = next;
   broadcastState(room);
 }
@@ -127,15 +147,18 @@ export function joinRoom(ws, code, name, seat) {
     const free = ws.room.seats.find((s) => !s.ws);
     if (free) takeSeat(ws, free.id);
   }
+  logActivity('join', { session: ws.session, room: code, name, seat: ws.seat, clients: ws.room.clients.size });
   broadcastState(ws.room);
 }
 
 export function leaveRoom(ws) {
   const room = ws.room;
   if (!room) return;
+  const seat = ws.seat;
   freeSeat(ws);
   room.clients.delete(ws);
   ws.room = null;
+  logActivity('leave', { session: ws.session, room: room.code, name: ws.name, seat, clients: room.clients.size });
   if (room.clients.size === 0) {
     clearInterval(room.ticker);
     rooms.delete(room.code);
@@ -147,8 +170,10 @@ export function leaveRoom(ws) {
 // --- Actions from a seated (or spectating) client --------------------------
 
 export function changeSeat(ws, seat) {
+  const from = ws.seat;
   if (seat === null) freeSeat(ws);
   else takeSeat(ws, seat);
+  if (ws.seat !== from) logActivity('seat', { session: ws.session, room: ws.room.code, name: ws.name, from, to: ws.seat });
   broadcastState(ws.room);
 }
 
@@ -160,6 +185,8 @@ export function move(ws, dir) {
   if (!seat.dirs.includes(dir)) return;
   const room = ws.room;
   const next = tryMove(room.game, dir, Date.now());
+  if (next) ws.moves++;
+  else ws.blocked++;
   broadcastEvent(room, { event: 'press', dir, ok: Boolean(next), name: ws.name });
   applyGame(room, next);
 }
@@ -167,6 +194,13 @@ export function move(ws, dir) {
 export function reset(ws) {
   const room = ws.room;
   const { game } = room;
+  logActivity('new_round', {
+    session: ws.session,
+    room: room.code,
+    name: ws.name,
+    round: game.round + 1,
+    abandoned: isRunning(game), // the previous round was still going
+  });
   // A new challenge with 2 players also deals out a new split of the directions.
   if (room.playerCount === 2) reseat(room, 2, occupants(room));
   applyGame(room, createGame(game.round + 1, game.dogEveryMs));
@@ -179,9 +213,12 @@ export function changePlayerCount(ws, count) {
   // Seated players keep playing first; spectators fill any extra seats.
   const spectators = [...room.clients].filter((c) => !c.seat);
   reseat(room, count, [...occupants(room), ...spectators]);
+  logActivity('player_count', { session: ws.session, room: room.code, name: ws.name, count });
   broadcastState(room);
 }
 
 export function changeDogEvery(ws, ms) {
-  applyGame(ws.room, setDogEvery(ws.room.game, ms));
+  const next = setDogEvery(ws.room.game, ms);
+  if (next) logActivity('level', { session: ws.session, room: ws.room.code, name: ws.name, dogEveryMs: ms });
+  applyGame(ws.room, next);
 }
