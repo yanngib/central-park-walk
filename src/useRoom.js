@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gameServerUrl, playerId } from './gameServer.js';
+import { deviceType } from './device.js';
 
 // Connects to the game server for one room and keeps the latest shared state.
 // Reconnects automatically and asks for the same seat back.
@@ -24,7 +25,7 @@ export function useRoom(room, name) {
       ws.onopen = () => {
         retry = 0;
         setConnected(true);
-        ws.send(JSON.stringify({ type: 'join', room, name, seat: seatRef.current, player: playerId() }));
+        ws.send(JSON.stringify({ type: 'join', room, name, seat: seatRef.current, player: playerId(), device: deviceType }));
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);

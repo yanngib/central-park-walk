@@ -44,20 +44,26 @@ function sendToPostHog(event, distinctId, timestamp, properties) {
     .catch((err) => console.error(`PostHog capture failed: ${err.message}`));
 }
 
-// `who` is the client the event is about (or that caused it): its player id, session and IP.
-export function logActivity(event, eventFields = {}, who = null) {
+// Drops the keys whose value is null or undefined.
+const known = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null));
+
+// `who` is the client the event is about (or that caused it): its player id, session, IP and
+// device (device_type, browser, os). `posthog: false` keeps the event to the log lines.
+export function logActivity(event, eventFields = {}, who = null, { posthog = true } = {}) {
   const t = new Date().toISOString();
   const fields = { mode: 'online', ...eventFields }; // solo games' events say mode "solo"
+  const device = known({ device_type: who?.deviceType, browser: who?.browser, os: who?.os });
   if (enabled) {
-    const line = JSON.stringify({ t, app: APP, event, ...fields, ...(who?.ip ? { ip: who.ip } : {}) });
+    const line = JSON.stringify({ t, app: APP, event, ...fields, ...device, ...known({ ip: who?.ip }) });
     console.log(line);
     file?.write(`${line}\n`);
   }
-  if (POSTHOG_KEY && who) {
+  if (POSTHOG_KEY && who && posthog) {
     const { session: _, ...rest } = fields; // sent as session_id, as Dicoloco and Fotoloco do
     sendToPostHog(event, who.player ?? who.session, t, {
       app: APP,
       ...rest,
+      ...device,
       session_id: who.session,
       ...(who.ip ? { $ip: who.ip } : {}),
     });

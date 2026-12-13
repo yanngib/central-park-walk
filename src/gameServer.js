@@ -1,4 +1,5 @@
 // Where the game server is, and who this browser is to it.
+import { deviceType } from './device.js';
 
 // Game server address: VITE_WS_URL when the app is hosted apart from the server
 // (e.g. app on Vercel, server on Render), otherwise the same host under /ws.
@@ -35,7 +36,7 @@ export function playerId() {
 // Report something that happened in a solo game (online games are reported by the server
 // itself). sendBeacon still delivers while the page is closing; failures are ignored.
 export function reportSolo(session, event, properties = {}) {
-  const body = JSON.stringify({ event, player: playerId(), session, properties });
+  const body = JSON.stringify({ event, player: playerId(), device: deviceType, session, properties });
   try {
     navigator.sendBeacon?.(activityUrl(), body);
   } catch {

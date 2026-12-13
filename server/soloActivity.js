@@ -2,6 +2,7 @@
 // here and they're logged like the online ones (with mode "solo"). Anyone can post, so only
 // known events with known, sane properties get through.
 import { clientIp, cleanPlayerId, logActivity } from './activity.js';
+import { browserAndOs, cleanDeviceType } from './device.js';
 
 const MAX_BODY = 2048;
 
@@ -41,6 +42,8 @@ function record(body, req) {
     player: cleanPlayerId(msg.player),
     session,
     ip: clientIp(req),
+    deviceType: cleanDeviceType(msg.device),
+    ...browserAndOs(req),
   });
   return true;
 }

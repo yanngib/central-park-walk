@@ -7,6 +7,7 @@ import { changeDogEvery, changePlayerCount, changeSeat, joinRoom, leaveRoom, mov
 import { staticHandler } from './static.js';
 import { cleanPlayerId, clientIp, logActivity, newSessionId } from './activity.js';
 import { handleSoloActivity } from './soloActivity.js';
+import { browserAndOs, cleanDeviceType } from './device.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -50,6 +51,7 @@ function handleMessage(ws, msg) {
       const code = cleanRoomCode(msg.room);
       if (!code) return send(ws, { type: 'error', message: 'Invalid room code' });
       ws.player = cleanPlayerId(msg.player) ?? ws.player;
+      ws.deviceType = cleanDeviceType(msg.device) ?? ws.deviceType;
       joinRoom(ws, code, cleanName(msg.name), msg.seat);
       return;
     }
@@ -99,13 +101,15 @@ wss.on('connection', (ws, req) => {
     name: 'Player',
     session: newSessionId(),
     player: null, // the browser's id, sent with 'join'
-    ip: clientIp(req), // for PostHog only
+    ip: clientIp(req),
+    deviceType: null, // phone, tablet or desktop: sent with 'join'
+    ...browserAndOs(req), // browser, os
     connectedAt: Date.now(),
     moves: 0, // accepted moves this connection
     blocked: 0, // moves refused (no path that way, or runner still moving)
   });
   // Not sent to PostHog: the player's id only arrives with 'join', just after.
-  logActivity('connect', { session: ws.session, origin: req.headers.origin ?? null, ip: ws.ip });
+  logActivity('connect', { session: ws.session, origin: req.headers.origin ?? null }, ws, { posthog: false });
   ws.on('pong', () => {
     ws.isAlive = true;
   });
