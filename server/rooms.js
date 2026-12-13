@@ -78,7 +78,8 @@ const playersIn = (room) => room.seats.filter((s) => s.ws).map((s) => s.ws.name)
 function logRoundChange(room, prev, next) {
   const round = { room: room.code, round: next.round, dogEveryMs: next.dogEveryMs, playerCount: room.playerCount };
   if (prev.startedAt === null && next.startedAt !== null) {
-    logActivity('round_start', { ...round, players: playersIn(room) });
+    room.startedBy = room.lastMover; // the player whose move started the clock
+    logActivity('round_start', { ...round, players: playersIn(room) }, room.startedBy);
   }
   if (!prev.caughtAt && next.caughtAt) {
     logActivity('caught', {
@@ -86,7 +87,7 @@ function logRoundChange(room, prev, next) {
       players: playersIn(room),
       steps: next.steps,
       durationMs: next.finishedAt - next.startedAt,
-    });
+    }, room.startedBy);
   }
 }
 
@@ -147,7 +148,7 @@ export function joinRoom(ws, code, name, seat) {
     const free = ws.room.seats.find((s) => !s.ws);
     if (free) takeSeat(ws, free.id);
   }
-  logActivity('join', { session: ws.session, room: code, name, seat: ws.seat, clients: ws.room.clients.size });
+  logActivity('join', { session: ws.session, room: code, name, seat: ws.seat, clients: ws.room.clients.size }, ws);
   broadcastState(ws.room);
 }
 
@@ -158,7 +159,7 @@ export function leaveRoom(ws) {
   freeSeat(ws);
   room.clients.delete(ws);
   ws.room = null;
-  logActivity('leave', { session: ws.session, room: room.code, name: ws.name, seat, clients: room.clients.size });
+  logActivity('leave', { session: ws.session, room: room.code, name: ws.name, seat, clients: room.clients.size }, ws);
   if (room.clients.size === 0) {
     clearInterval(room.ticker);
     rooms.delete(room.code);
@@ -173,7 +174,7 @@ export function changeSeat(ws, seat) {
   const from = ws.seat;
   if (seat === null) freeSeat(ws);
   else takeSeat(ws, seat);
-  if (ws.seat !== from) logActivity('seat', { session: ws.session, room: ws.room.code, name: ws.name, from, to: ws.seat });
+  if (ws.seat !== from) logActivity('seat', { session: ws.session, room: ws.room.code, name: ws.name, from, to: ws.seat }, ws);
   broadcastState(ws.room);
 }
 
@@ -184,6 +185,7 @@ export function move(ws, dir) {
   dir ??= seat.dirs.length === 1 ? seat.dirs[0] : null;
   if (!seat.dirs.includes(dir)) return;
   const room = ws.room;
+  room.lastMover = ws;
   const next = tryMove(room.game, dir, Date.now());
   if (next) ws.moves++;
   else ws.blocked++;
@@ -200,7 +202,7 @@ export function reset(ws) {
     name: ws.name,
     round: game.round + 1,
     abandoned: isRunning(game), // the previous round was still going
-  });
+  }, ws);
   // A new challenge with 2 players also deals out a new split of the directions.
   if (room.playerCount === 2) reseat(room, 2, occupants(room));
   applyGame(room, createGame(game.round + 1, game.dogEveryMs));
@@ -213,12 +215,12 @@ export function changePlayerCount(ws, count) {
   // Seated players keep playing first; spectators fill any extra seats.
   const spectators = [...room.clients].filter((c) => !c.seat);
   reseat(room, count, [...occupants(room), ...spectators]);
-  logActivity('player_count', { session: ws.session, room: room.code, name: ws.name, count });
+  logActivity('player_count', { session: ws.session, room: room.code, name: ws.name, count }, ws);
   broadcastState(room);
 }
 
 export function changeDogEvery(ws, ms) {
   const next = setDogEvery(ws.room.game, ms);
-  if (next) logActivity('level', { session: ws.session, room: ws.room.code, name: ws.name, dogEveryMs: ms });
+  if (next) logActivity('level', { session: ws.session, room: ws.room.code, name: ws.name, dogEveryMs: ms }, ws);
   applyGame(ws.room, next);
 }

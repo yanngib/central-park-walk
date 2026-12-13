@@ -13,3 +13,8 @@ services:
       # Set to your Vercel URL(s), comma-separated, e.g. https://map-game-five.vercel.app
       - key: ALLOWED_ORIGINS
         sync: false
+      # PostHog project API key (Dicoloco's project: events carry app "cpc"). Unset = no PostHog.
+      - key: POSTHOG_KEY
+        sync: false
+      - key: POSTHOG_HOST
+        value: https://us.i.posthog.com

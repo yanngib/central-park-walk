@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { changeDogEvery, changePlayerCount, changeSeat, joinRoom, leaveRoom, move, reset, roomCount, send } from './rooms.js';
 import { staticHandler } from './static.js';
-import { logActivity, newSessionId } from './activity.js';
+import { clientIp, logActivity, newSessionId } from './activity.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -32,6 +32,8 @@ function originAllowed(origin) {
 }
 
 const cleanName = (name) => String(name ?? '').trim().slice(0, MAX_NAME) || 'Player';
+// The browser's own anonymous id (kept in localStorage), for telling returning players apart.
+const cleanPlayerId = (id) => (/^[A-Za-z0-9-]{8,64}$/.test(id ?? '') ? id : null);
 const cleanRoomCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 
 // Messages that need the client to be in a room.
@@ -48,6 +50,7 @@ function handleMessage(ws, msg) {
     case 'join': {
       const code = cleanRoomCode(msg.room);
       if (!code) return send(ws, { type: 'error', message: 'Invalid room code' });
+      ws.player = cleanPlayerId(msg.player) ?? ws.player;
       joinRoom(ws, code, cleanName(msg.name), msg.seat);
       return;
     }
@@ -93,10 +96,13 @@ wss.on('connection', (ws, req) => {
     seat: null,
     name: 'Player',
     session: newSessionId(),
+    player: null, // the browser's id, sent with 'join'
+    ip: clientIp(req), // for PostHog only
     connectedAt: Date.now(),
     moves: 0, // accepted moves this connection
     blocked: 0, // moves refused (no path that way, or runner still moving)
   });
+  // Not sent to PostHog: the player's id only arrives with 'join', just after.
   logActivity('connect', { session: ws.session, origin: req.headers.origin ?? null });
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -119,7 +125,7 @@ wss.on('connection', (ws, req) => {
       durationMs: Date.now() - ws.connectedAt,
       moves: ws.moves,
       blocked: ws.blocked,
-    });
+    }, ws);
   });
 });
 

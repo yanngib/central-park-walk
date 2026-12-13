@@ -1,23 +1,61 @@
 // User activity log: one JSON object per line, e.g.
-//   {"t":"2026-12-13T10:00:00.000Z","app":"cpc","event":"join","session":"k3f9x2","room":"ABCD","name":"Ann","seat":"N"}
+//   {"t":"2026-12-13T10:00:00.000Z","app":"cpc","event":"join","session":"k3f9x2","room":"ABCD","name":"Ann","seat":"up"}
 // Written to stdout (where hosts such as Render collect logs) and, if ACTIVITY_LOG_FILE is
 // set, appended to that file too. Set ACTIVITY_LOG=off to turn it off.
-// Players are identified only by a random per-connection session id and the name they chose.
+//
+// Also sent to PostHog when POSTHOG_KEY is set, as Dicoloco and Fotoloco do (same project:
+// events are told apart by `app`). PostHog's person is the player's browser (`player`, an id the
+// page keeps in localStorage), or the connection when the page didn't send one; the player's IP
+// goes along as `$ip` so PostHog can locate them, but is never written to the log lines.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
-const APP = 'cpc'; // app name, on every line
+const APP = 'cpc'; // app name, on every event
 const enabled = process.env.ACTIVITY_LOG !== 'off';
 const file = process.env.ACTIVITY_LOG_FILE
   ? fs.createWriteStream(process.env.ACTIVITY_LOG_FILE, { flags: 'a' })
   : null;
 file?.on('error', (err) => console.error(`Activity log file: ${err.message}`));
 
+const POSTHOG_KEY = process.env.POSTHOG_KEY ?? '';
+const POSTHOG_HOST = (process.env.POSTHOG_HOST || 'https://us.i.posthog.com').replace(/\/$/, '');
+
 export const newSessionId = () => crypto.randomBytes(4).toString('hex');
 
-export function logActivity(event, fields = {}) {
-  if (!enabled) return;
-  const line = JSON.stringify({ t: new Date().toISOString(), app: APP, event, ...fields });
-  console.log(line);
-  file?.write(`${line}\n`);
+// The client's own IP, past the proxy in front of the server (Render's).
+export function clientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+  return forwarded || req.socket.remoteAddress || null;
+}
+
+function sendToPostHog(event, distinctId, timestamp, properties) {
+  fetch(`${POSTHOG_HOST}/capture/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: POSTHOG_KEY, event, distinct_id: distinctId, timestamp, properties }),
+    signal: AbortSignal.timeout(5000),
+  })
+    .then((res) => {
+      if (!res.ok) console.error(`PostHog capture failed: HTTP ${res.status}`);
+    })
+    .catch((err) => console.error(`PostHog capture failed: ${err.message}`));
+}
+
+// `who` is the client the event is about (or that caused it): its player id, session and IP.
+export function logActivity(event, fields = {}, who = null) {
+  const t = new Date().toISOString();
+  if (enabled) {
+    const line = JSON.stringify({ t, app: APP, event, ...fields });
+    console.log(line);
+    file?.write(`${line}\n`);
+  }
+  if (POSTHOG_KEY && who) {
+    const { session: _, ...rest } = fields; // sent as session_id, as Dicoloco and Fotoloco do
+    sendToPostHog(event, who.player ?? who.session, t, {
+      app: APP,
+      ...rest,
+      session_id: who.session,
+      ...(who.ip ? { $ip: who.ip } : {}),
+    });
+  }
 }

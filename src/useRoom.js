@@ -9,6 +9,17 @@ function gameServerUrl() {
   return `${proto}://${location.host}/ws`;
 }
 
+// This browser's anonymous id, so the game server's analytics can tell returning players apart.
+function playerId() {
+  let id = localStorage.getItem('cp-player-id');
+  if (!id) {
+    // randomUUID needs https (or localhost): opened over plain http on a LAN, fall back.
+    id = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem('cp-player-id', id);
+  }
+  return id;
+}
+
 // Connects to the game server for one room and keeps the latest shared state.
 // Reconnects automatically and asks for the same seat back.
 export function useRoom(room, name) {
@@ -32,7 +43,7 @@ export function useRoom(room, name) {
       ws.onopen = () => {
         retry = 0;
         setConnected(true);
-        ws.send(JSON.stringify({ type: 'join', room, name, seat: seatRef.current }));
+        ws.send(JSON.stringify({ type: 'join', room, name, seat: seatRef.current, player: playerId() }));
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
