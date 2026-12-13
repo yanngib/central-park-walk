@@ -31,11 +31,12 @@ export function clientIp(req) {
   return forwarded || req.socket.remoteAddress || null;
 }
 
-function sendToPostHog(event, distinctId, timestamp, properties) {
+// `uuid`, when given, lets PostHog drop a second copy of the same event.
+function sendToPostHog(event, distinctId, timestamp, uuid, properties) {
   fetch(`${POSTHOG_HOST}/capture/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ api_key: POSTHOG_KEY, event, distinct_id: distinctId, timestamp, properties }),
+    body: JSON.stringify({ api_key: POSTHOG_KEY, event, distinct_id: distinctId, timestamp, ...known({ uuid }), properties }),
     signal: AbortSignal.timeout(5000),
   })
     .then((res) => {
@@ -49,18 +50,20 @@ const known = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => 
 
 // `who` is the client the event is about (or that caused it): its player id, session, IP and
 // device (device_type, browser, os). `posthog: false` keeps the event to the log lines.
-export function logActivity(event, eventFields = {}, who = null, { posthog = true } = {}) {
-  const t = new Date().toISOString();
+// `at` is when it happened, if earlier than now (solo events kept while offline), and `id` the
+// event's own id, so a copy sent twice counts once in PostHog.
+export function logActivity(event, eventFields = {}, who = null, { posthog = true, at = null, id = null } = {}) {
+  const t = new Date(at ?? Date.now()).toISOString();
   const fields = { mode: 'online', ...eventFields }; // solo games' events say mode "solo"
   const device = known({ device_type: who?.deviceType, browser: who?.browser, os: who?.os });
   if (enabled) {
-    const line = JSON.stringify({ t, app: APP, event, ...fields, ...device, ...known({ ip: who?.ip }) });
+    const line = JSON.stringify({ t, app: APP, event, ...fields, ...device, ...known({ ip: who?.ip, id }) });
     console.log(line);
     file?.write(`${line}\n`);
   }
   if (POSTHOG_KEY && who && posthog) {
     const { session: _, ...rest } = fields; // sent as session_id, as Dicoloco and Fotoloco do
-    sendToPostHog(event, who.player ?? who.session, t, {
+    sendToPostHog(event, who.player ?? who.session, t, id, {
       app: APP,
       ...rest,
       ...device,

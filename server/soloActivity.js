@@ -1,10 +1,17 @@
 // POST /activity: solo games run entirely in the browser, so the page reports their events
 // here and they're logged like the online ones (with mode "solo"). Anyone can post, so only
 // known events with known, sane properties get through.
+// The page keeps the events it couldn't send (offline) and sends them later, in batches:
+//   { player, device, events: [{ id, at, session, event, properties }] }
+// Each keeps its own time (`at`) and id (so PostHog counts a copy sent twice once). Pages from
+// before batches send one event: { event, player, device, session, properties }.
 import { clientIp, cleanPlayerId, logActivity } from './activity.js';
 import { browserAndOs, cleanDeviceType } from './device.js';
 
-const MAX_BODY = 2048;
+const MAX_BODY = 64 * 1024;
+const MAX_EVENTS = 100; // per request
+const MAX_AGE_MS = 30 * 24 * 3600 * 1000; // older kept events are dropped
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const count = (v) => (Number.isFinite(v) && v >= 0 && v < 1e9 ? Math.round(v) : undefined);
 const flag = (v) => (typeof v === 'boolean' ? v : undefined);
@@ -28,6 +35,24 @@ function cleanProperties(spec, properties) {
   return out;
 }
 
+// When the event happened: its `at` if it's a sane past time, else now.
+function eventTime(at, now) {
+  return Number.isFinite(at) && at <= now && at > now - MAX_AGE_MS ? at : null;
+}
+
+// Logs one event if it's valid; returns whether it was.
+function recordEvent(item, client, now) {
+  const spec = Object.hasOwn(EVENTS, item?.event) ? EVENTS[item.event] : null;
+  const session = /^[a-z0-9]{1,16}$/.test(item?.session ?? '') ? item.session : null;
+  if (!spec || !session) return false;
+  if (item.at !== undefined && eventTime(item.at, now) === null) return false; // too old, or from the future
+  const at = eventTime(item.at, now);
+  const fields = { mode: 'solo', session, ...cleanProperties(spec, item.properties) };
+  if (at !== null && now - at > 60_000) fields.delayedMs = now - at; // kept while offline
+  logActivity(item.event, fields, { ...client, session }, { at, id: UUID.test(item.id ?? '') ? item.id : null });
+  return true;
+}
+
 function record(body, req) {
   let msg;
   try {
@@ -35,16 +60,17 @@ function record(body, req) {
   } catch {
     return false;
   }
-  const spec = Object.hasOwn(EVENTS, msg?.event) ? EVENTS[msg.event] : null;
-  const session = /^[a-z0-9]{1,16}$/.test(msg?.session ?? '') ? msg.session : null;
-  if (!spec || !session) return false;
-  logActivity(msg.event, { mode: 'solo', session, ...cleanProperties(spec, msg.properties) }, {
+  if (!msg || typeof msg !== 'object') return false;
+  const client = {
     player: cleanPlayerId(msg.player),
-    session,
     ip: clientIp(req),
     deviceType: cleanDeviceType(msg.device),
     ...browserAndOs(req),
-  });
+  };
+  const now = Date.now();
+  if (!Array.isArray(msg.events)) return recordEvent(msg, client, now);
+  // A batch is taken even if some of its events aren't valid: those could never be.
+  for (const item of msg.events.slice(0, MAX_EVENTS)) recordEvent(item, client, now);
   return true;
 }
 

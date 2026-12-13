@@ -40,7 +40,7 @@ export function useLocalGame() {
       caught: 0,
     };
   }
-  const report = (event, properties) => reportSolo(statsRef.current.session, event, properties);
+  const report = (event, properties, options) => reportSolo(statsRef.current.session, event, properties, options);
 
   const update = (next) => {
     const prev = gameRef.current;
@@ -63,15 +63,17 @@ export function useLocalGame() {
     const stats = statsRef.current;
     let ended = false;
     report('solo_start', { dogEveryMs: gameRef.current.dogEveryMs });
-    const end = () => {
+    const end = (leaving) => {
       if (ended) return;
       ended = true;
-      report('solo_end', { durationMs: Date.now() - stats.openedAt, rounds: stats.rounds, caught: stats.caught });
+      const summary = { durationMs: Date.now() - stats.openedAt, rounds: stats.rounds, caught: stats.caught };
+      report('solo_end', summary, { leaving });
     };
-    window.addEventListener('pagehide', end);
+    const onPageHide = () => end(true); // the tab is closing: the page may be gone before a reply
+    window.addEventListener('pagehide', onPageHide);
     return () => {
-      window.removeEventListener('pagehide', end);
-      end();
+      window.removeEventListener('pagehide', onPageHide);
+      end(false);
     };
   }, []);
 
