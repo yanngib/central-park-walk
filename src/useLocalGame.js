@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DIRECTIONS } from './graph.js';
-import { createGame, setDogEvery, tick, tryMove, DOG_HOP_DEFAULT_MS, DOG_LEVELS, TICK_MS } from './engine.js';
+import { createGame, isRunning, setDogEvery, tick, tryMove, DOG_HOP_DEFAULT_MS, DOG_LEVELS, TICK_MS } from './engine.js';
+import { reportSolo } from './gameServer.js';
 
 const ALL_DIRS = Object.keys(DIRECTIONS);
 const SOLO_SEATS = [{ id: 'solo', dirs: ALL_DIRS, name: 'You' }];
@@ -29,11 +30,50 @@ export function useLocalGame() {
   const [game, setGame] = useState(() => createGame(1, loadDogEvery()));
   const [lastPress, setLastPress] = useState(null);
   const gameRef = useRef(game);
+  // Analytics for this solo game: one session from opening it to leaving it.
+  const statsRef = useRef(null);
+  if (!statsRef.current) {
+    statsRef.current = {
+      session: Math.random().toString(16).slice(2, 10),
+      openedAt: Date.now(),
+      rounds: 0, // rounds started
+      caught: 0,
+    };
+  }
+  const report = (event, properties) => reportSolo(statsRef.current.session, event, properties);
 
   const update = (next) => {
+    const prev = gameRef.current;
     gameRef.current = next; // so a second key press sees it before React re-renders
     setGame(next);
+    // The moments a round's clock starts and stops, as the server logs them for online games.
+    const round = { round: next.round, dogEveryMs: next.dogEveryMs };
+    if (prev.startedAt === null && next.startedAt !== null) {
+      statsRef.current.rounds++;
+      report('round_start', round);
+    }
+    if (!prev.caughtAt && next.caughtAt) {
+      statsRef.current.caught++;
+      report('caught', { ...round, steps: next.steps, durationMs: next.finishedAt - next.startedAt });
+    }
   };
+
+  // Opening and leaving the solo game (closing the tab counts as leaving).
+  useEffect(() => {
+    const stats = statsRef.current;
+    let ended = false;
+    report('solo_start', { dogEveryMs: gameRef.current.dogEveryMs });
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      report('solo_end', { durationMs: Date.now() - stats.openedAt, rounds: stats.rounds, caught: stats.caught });
+    };
+    window.addEventListener('pagehide', end);
+    return () => {
+      window.removeEventListener('pagehide', end);
+      end();
+    };
+  }, []);
 
   // Same loop the server runs: finish moves, move the dog, check for a catch.
   useEffect(() => {
@@ -52,6 +92,7 @@ export function useLocalGame() {
 
   const reset = useCallback(() => {
     const g = gameRef.current;
+    report('new_round', { round: g.round + 1, abandoned: isRunning(g) });
     update(createGame(g.round + 1, g.dogEveryMs));
   }, []);
 
@@ -60,6 +101,7 @@ export function useLocalGame() {
     if (!next) return;
     update(next);
     saveDogEvery(ms);
+    report('level', { dogEveryMs: ms });
   }, []);
 
   return {

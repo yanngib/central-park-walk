@@ -1,24 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-// Game server address: VITE_WS_URL when the app is hosted apart from the server
-// (e.g. app on Vercel, server on Render), otherwise the same host under /ws.
-function gameServerUrl() {
-  const configured = import.meta.env.VITE_WS_URL;
-  if (configured) return configured;
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${location.host}/ws`;
-}
-
-// This browser's anonymous id, so the game server's analytics can tell returning players apart.
-function playerId() {
-  let id = localStorage.getItem('cp-player-id');
-  if (!id) {
-    // randomUUID needs https (or localhost): opened over plain http on a LAN, fall back.
-    id = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    localStorage.setItem('cp-player-id', id);
-  }
-  return id;
-}
+import { gameServerUrl, playerId } from './gameServer.js';
 
 // Connects to the game server for one room and keeps the latest shared state.
 // Reconnects automatically and asks for the same seat back.

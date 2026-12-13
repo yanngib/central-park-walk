@@ -22,6 +22,9 @@ const POSTHOG_HOST = (process.env.POSTHOG_HOST || 'https://us.i.posthog.com').re
 
 export const newSessionId = () => crypto.randomBytes(4).toString('hex');
 
+// The browser's own anonymous id (kept in localStorage), for telling returning players apart.
+export const cleanPlayerId = (id) => (/^[A-Za-z0-9-]{8,64}$/.test(id ?? '') ? id : null);
+
 // The client's own IP, past the proxy in front of the server (Render's).
 export function clientIp(req) {
   const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
@@ -42,8 +45,9 @@ function sendToPostHog(event, distinctId, timestamp, properties) {
 }
 
 // `who` is the client the event is about (or that caused it): its player id, session and IP.
-export function logActivity(event, fields = {}, who = null) {
+export function logActivity(event, eventFields = {}, who = null) {
   const t = new Date().toISOString();
+  const fields = { mode: 'online', ...eventFields }; // solo games' events say mode "solo"
   if (enabled) {
     const line = JSON.stringify({ t, app: APP, event, ...fields });
     console.log(line);
