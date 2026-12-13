@@ -3,9 +3,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { changeDogEvery, changePlayerCount, changeSeat, joinRoom, leaveRoom, move, reset, roomCount, send } from './rooms.js';
+import { changeAnimal, changeDogEvery, changePlayerCount, changeSeat, joinRoom, leaveRoom, move, reset, roomCount, send } from './rooms.js';
 import { staticHandler } from './static.js';
-import { cleanPlayerId, clientIp, logActivity, newSessionId } from './activity.js';
+import { cleanAnimal, cleanPlayerId, clientIp, logActivity, newSessionId } from './activity.js';
 import { handleSoloActivity } from './soloActivity.js';
 import { browserAndOs, cleanDeviceType } from './device.js';
 
@@ -43,6 +43,7 @@ const roomHandlers = {
   reset: (ws) => reset(ws),
   dogEvery: (ws, msg) => changeDogEvery(ws, msg.ms),
   players: (ws, msg) => changePlayerCount(ws, msg.count),
+  animal: (ws, msg) => changeAnimal(ws, cleanAnimal(msg.animal)),
 };
 
 function handleMessage(ws, msg) {
@@ -52,6 +53,7 @@ function handleMessage(ws, msg) {
       if (!code) return send(ws, { type: 'error', message: 'Invalid room code' });
       ws.player = cleanPlayerId(msg.player) ?? ws.player;
       ws.deviceType = cleanDeviceType(msg.device) ?? ws.deviceType;
+      ws.animal = cleanAnimal(msg.animal) ?? ws.animal;
       joinRoom(ws, code, cleanName(msg.name), msg.seat);
       return;
     }
@@ -98,7 +100,8 @@ wss.on('connection', (ws, req) => {
     lastSeen: Date.now(),
     room: null,
     seat: null,
-    name: 'Player',
+    name: null, // sent with 'join'
+    animal: null, // dog or cat: sent with 'join', and 'animal' when it changes
     session: newSessionId(),
     player: null, // the browser's id, sent with 'join'
     ip: clientIp(req),

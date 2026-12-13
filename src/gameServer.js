@@ -109,8 +109,10 @@ function sendQueuedOnLeave() {
   }
 }
 
-export function reportSolo(session, event, properties = {}, { leaving = false } = {}) {
-  saveQueue([...loadQueue(), { id: eventId(), at: Date.now(), session, event, properties }]);
+// `who` is the player's name (if they gave one) and the animal they chase.
+export function reportSolo(session, event, properties = {}, { leaving = false, who = {} } = {}) {
+  const item = { id: eventId(), at: Date.now(), session, event, properties, ...who };
+  saveQueue([...loadQueue(), item]);
   if (leaving) sendQueuedOnLeave();
   else sendQueuedSolo();
 }

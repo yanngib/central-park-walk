@@ -2,16 +2,19 @@
 // here and they're logged like the online ones (with mode "solo"). Anyone can post, so only
 // known events with known, sane properties get through.
 // The page keeps the events it couldn't send (offline) and sends them later, in batches:
-//   { player, device, events: [{ id, at, session, event, properties }] }
+//   { player, device, events: [{ id, at, session, event, properties, name, animal }] }
 // Each keeps its own time (`at`) and id (so PostHog counts a copy sent twice once). Pages from
 // before batches send one event: { event, player, device, session, properties }.
-import { clientIp, cleanPlayerId, logActivity } from './activity.js';
+import { clientIp, cleanAnimal, cleanPlayerId, logActivity } from './activity.js';
 import { browserAndOs, cleanDeviceType } from './device.js';
 
 const MAX_BODY = 64 * 1024;
 const MAX_EVENTS = 100; // per request
 const MAX_AGE_MS = 30 * 24 * 3600 * 1000; // older kept events are dropped
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MAX_NAME = 20;
+const cleanName = (name) => (typeof name === 'string' ? name.trim().slice(0, MAX_NAME) || null : null);
 
 const count = (v) => (Number.isFinite(v) && v >= 0 && v < 1e9 ? Math.round(v) : undefined);
 const flag = (v) => (typeof v === 'boolean' ? v : undefined);
@@ -24,6 +27,7 @@ const EVENTS = {
   caught: { round: count, dogEveryMs: count, steps: count, durationMs: count },
   new_round: { round: count, abandoned: flag },
   level: { dogEveryMs: count },
+  animal: {}, // the player switched between dog and cat
 };
 
 function cleanProperties(spec, properties) {
@@ -47,9 +51,10 @@ function recordEvent(item, client, now) {
   if (!spec || !session) return false;
   if (item.at !== undefined && eventTime(item.at, now) === null) return false; // too old, or from the future
   const at = eventTime(item.at, now);
-  const fields = { mode: 'solo', session, ...cleanProperties(spec, item.properties) };
+  const fields = { mode: 'solo', session, playerCount: 1, ...cleanProperties(spec, item.properties) };
   if (at !== null && now - at > 60_000) fields.delayedMs = now - at; // kept while offline
-  logActivity(item.event, fields, { ...client, session }, { at, id: UUID.test(item.id ?? '') ? item.id : null });
+  const who = { ...client, session, name: cleanName(item.name), animal: cleanAnimal(item.animal) };
+  logActivity(item.event, fields, who, { at, id: UUID.test(item.id ?? '') ? item.id : null });
   return true;
 }
 

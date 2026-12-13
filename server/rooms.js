@@ -219,6 +219,14 @@ export function changePlayerCount(ws, count) {
   broadcastState(room);
 }
 
+// The animal this player chases on their screen (each player picks their own).
+export function changeAnimal(ws, kind) {
+  if (!kind || kind === ws.animal) return;
+  const from = ws.animal;
+  ws.animal = kind;
+  logActivity('animal', { session: ws.session, from }, ws);
+}
+
 export function changeDogEvery(ws, ms) {
   const next = setDogEvery(ws.room.game, ms);
   if (next) logActivity('level', { session: ws.session, room: ws.room.code, name: ws.name, dogEveryMs: ms }, ws);

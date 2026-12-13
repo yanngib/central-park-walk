@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   WIDTH,
   HEIGHT,
@@ -102,7 +102,7 @@ function randomCode() {
 }
 
 export default function App() {
-  const [session, setSession] = useState(null); // { room, name } online, or { solo: true }
+  const [session, setSession] = useState(null); // { room, name } online, or { solo: true, name }
 
   const join = (room, name) => {
     saveName(name);
@@ -119,21 +119,38 @@ export default function App() {
         initialRoom={initialRoom}
         initialName={loadName()}
         onJoin={join}
-        onSolo={() => setSession({ solo: true })}
+        onSolo={(name) => {
+          if (name) saveName(name);
+          setSession({ solo: true, name });
+        }}
       />
     );
   }
   const leave = () => setSession(null);
-  if (session.solo) return <SoloGame onLeave={leave} />;
+  if (session.solo) return <SoloGame name={session.name} onLeave={leave} />;
   return <OnlineGame room={session.room} name={session.name} onLeave={leave} />;
 }
 
-function OnlineGame({ room, name, onLeave }) {
-  return <Game game={useRoom(room, name)} onLeave={onLeave} />;
+// The animal this player chases, remembered between visits.
+function useAnimal() {
+  const [kind, setKind] = useState(loadAnimal);
+  const change = useCallback((next) => {
+    setKind(next);
+    saveAnimal(next);
+  }, []);
+  return [kind, change];
 }
 
-function SoloGame({ onLeave }) {
-  return <Game game={useLocalGame()} solo onLeave={onLeave} />;
+function OnlineGame({ room, name, onLeave }) {
+  const [animalKind, setAnimalKind] = useAnimal();
+  const game = useRoom(room, name, animalKind);
+  return <Game game={game} animalKind={animalKind} setAnimalKind={setAnimalKind} onLeave={onLeave} />;
+}
+
+function SoloGame({ name, onLeave }) {
+  const [animalKind, setAnimalKind] = useAnimal();
+  const game = useLocalGame(name, animalKind);
+  return <Game game={game} animalKind={animalKind} setAnimalKind={setAnimalKind} solo onLeave={onLeave} />;
 }
 
 function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
@@ -180,7 +197,7 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
       </form>
       <p className="muted">Share the room code (or the page link once you're in) with your teammates.</p>
       <div className="divider">or</div>
-      <button type="button" className="solo" onClick={onSolo}>
+      <button type="button" className="solo" onClick={() => onSolo(name.trim())}>
         Play solo
       </button>
       <p className="muted">Control all four directions yourself. No room or server needed.</p>
@@ -188,12 +205,11 @@ function Lobby({ initialRoom, initialName, onJoin, onSolo }) {
   );
 }
 
-function Game({ game, solo = false, onLeave }) {
+function Game({ game, animalKind, setAnimalKind, solo = false, onLeave }) {
   const { state, you, myDirs, connected, lastPress, serverNow, move, reset, takeSeat, setDogEvery, setPlayerCount } =
     game;
   const [showGraph, setShowGraph] = useState(false);
   const [soundOn, setSoundOn] = useState(loadSoundOn);
-  const [animalKind, setAnimalKind] = useState(loadAnimal);
   const animal = ANIMALS[animalKind];
   const [callAt, setCallAt] = useState(0); // local time of the last bark/meow, for the speech bubble
   const [pressedLocal, setPressedLocal] = useState(null); // your direction whose key is held
@@ -544,7 +560,6 @@ function Game({ game, solo = false, onLeave }) {
               value={animalKind}
               onChange={(e) => {
                 setAnimalKind(e.target.value);
-                saveAnimal(e.target.value);
               }}
             >
               {Object.entries(ANIMALS).map(([kind, a]) => (

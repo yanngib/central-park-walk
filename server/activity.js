@@ -1,5 +1,9 @@
 // User activity log: one JSON object per line, e.g.
-//   {"t":"2026-12-13T10:00:00.000Z","app":"cpc","event":"join","session":"k3f9x2","room":"ABCD","name":"Ann","seat":"up"}
+//   {"t":"2026-12-13T10:00:00.000Z","app":"cpc","event":"join","mode":"online","name":"Ann","animal":"cat",
+//    "room":"ABCD","playerCount":4,"seated":2,"session":"k3f9x2","seat":"up",...}
+// Every line says, when known, the player's name, the animal they chase (each player picks
+// dog or cat for their own screen), the room, the game's player count (2 or 4; 1 solo) and
+// how many seats are taken.
 // Written to stdout (where hosts such as Render collect logs) and, if ACTIVITY_LOG_FILE is
 // set, appended to that file too. Set ACTIVITY_LOG=off to turn it off.
 //
@@ -45,16 +49,28 @@ function sendToPostHog(event, distinctId, timestamp, uuid, properties) {
     .catch((err) => console.error(`PostHog capture failed: ${err.message}`));
 }
 
+export const ANIMALS = ['dog', 'cat'];
+export const cleanAnimal = (kind) => (ANIMALS.includes(kind) ? kind : null);
+
 // Drops the keys whose value is null or undefined.
 const known = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null));
 
 // `who` is the client the event is about (or that caused it): its player id, session, IP and
-// device (device_type, browser, os). `posthog: false` keeps the event to the log lines.
+// device (device_type, browser, os), name, animal and room (online). `posthog: false` keeps the event to the log lines.
 // `at` is when it happened, if earlier than now (solo events kept while offline), and `id` the
 // event's own id, so a copy sent twice counts once in PostHog.
 export function logActivity(event, eventFields = {}, who = null, { posthog = true, at = null, id = null } = {}) {
   const t = new Date(at ?? Date.now()).toISOString();
-  const fields = { mode: 'online', ...eventFields }; // solo games' events say mode "solo"
+  const room = who?.room;
+  const context = known({
+    name: who?.name,
+    animal: who?.animal,
+    room: room?.code,
+    playerCount: room?.playerCount,
+    seated: room?.seats.filter((s) => s.ws).length,
+  });
+  // Solo games' events say mode "solo"; the event's own fields win over the context.
+  const fields = { mode: 'online', ...context, ...eventFields };
   const device = known({ device_type: who?.deviceType, browser: who?.browser, os: who?.os });
   if (enabled) {
     const line = JSON.stringify({ t, app: APP, event, ...fields, ...device, ...known({ ip: who?.ip, id }) });

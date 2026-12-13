@@ -4,7 +4,8 @@ import { deviceType } from './device.js';
 
 // Connects to the game server for one room and keeps the latest shared state.
 // Reconnects automatically and asks for the same seat back.
-export function useRoom(room, name) {
+// `animal` (dog or cat) is what this player chases on their screen, for the server's log.
+export function useRoom(room, name, animal) {
   const [state, setState] = useState(null);
   const [you, setYou] = useState(null);
   const [connected, setConnected] = useState(false);
@@ -12,6 +13,8 @@ export function useRoom(room, name) {
   const wsRef = useRef(null);
   const offsetRef = useRef(0); // serverTime - localTime
   const seatRef = useRef(null);
+  const animalRef = useRef(animal);
+  animalRef.current = animal;
 
   useEffect(() => {
     if (!room) return;
@@ -25,7 +28,7 @@ export function useRoom(room, name) {
       ws.onopen = () => {
         retry = 0;
         setConnected(true);
-        ws.send(JSON.stringify({ type: 'join', room, name, seat: seatRef.current, player: playerId(), device: deviceType }));
+        ws.send(JSON.stringify({ type: 'join', room, name, seat: seatRef.current, player: playerId(), device: deviceType, animal: animalRef.current }));
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
@@ -71,6 +74,9 @@ export function useRoom(room, name) {
     const ws = wsRef.current;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }, []);
+
+  // Tell the server when the player switches animal (the join message carries the first one).
+  useEffect(() => send({ type: 'animal', animal }), [animal, send]);
 
   const serverNow = useCallback(() => Date.now() + offsetRef.current, []);
 

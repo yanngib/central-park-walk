@@ -26,7 +26,8 @@ function saveDogEvery(ms) {
 
 // Single-player game that runs entirely in the browser. Exposes the same interface as
 // useRoom (the online game), except the player owns all four directions.
-export function useLocalGame() {
+// `name` (may be empty) and `animal` (dog or cat) go with the events reported.
+export function useLocalGame(name, animal) {
   const [game, setGame] = useState(() => createGame(1, loadDogEvery()));
   const [lastPress, setLastPress] = useState(null);
   const gameRef = useRef(game);
@@ -40,7 +41,18 @@ export function useLocalGame() {
       caught: 0,
     };
   }
-  const report = (event, properties, options) => reportSolo(statsRef.current.session, event, properties, options);
+  const whoRef = useRef(null);
+  whoRef.current = { ...(name ? { name } : {}), animal };
+  const report = (event, properties, options) =>
+    reportSolo(statsRef.current.session, event, properties, { ...options, who: whoRef.current });
+
+  // Switching animal mid-game (the first one goes with solo_start).
+  const animalRef = useRef(animal);
+  useEffect(() => {
+    if (animalRef.current === animal) return;
+    animalRef.current = animal;
+    report('animal', {});
+  }, [animal]);
 
   const update = (next) => {
     const prev = gameRef.current;
