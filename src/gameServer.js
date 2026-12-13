@@ -109,7 +109,7 @@ function sendQueuedOnLeave() {
   }
 }
 
-// `who` is the player's name (if they gave one) and the animal they chase.
+// `who` is the player's name (if they gave one), the animal they chase and the level (dogEveryMs).
 export function reportSolo(session, event, properties = {}, { leaving = false, who = {} } = {}) {
   const item = { id: eventId(), at: Date.now(), session, event, properties, ...who };
   saveQueue([...loadQueue(), item]);

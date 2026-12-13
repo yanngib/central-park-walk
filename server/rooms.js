@@ -159,7 +159,14 @@ export function leaveRoom(ws) {
   freeSeat(ws);
   room.clients.delete(ws);
   ws.room = null;
-  logActivity('leave', { session: ws.session, room: room.code, name: ws.name, seat, clients: room.clients.size }, ws);
+  logActivity('leave', {
+    session: ws.session,
+    room: room.code,
+    name: ws.name,
+    seat,
+    clients: room.clients.size,
+    dogEveryMs: room.game.dogEveryMs,
+  }, ws);
   if (room.clients.size === 0) {
     clearInterval(room.ticker);
     rooms.delete(room.code);

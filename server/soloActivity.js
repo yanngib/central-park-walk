@@ -2,10 +2,10 @@
 // here and they're logged like the online ones (with mode "solo"). Anyone can post, so only
 // known events with known, sane properties get through.
 // The page keeps the events it couldn't send (offline) and sends them later, in batches:
-//   { player, device, events: [{ id, at, session, event, properties, name, animal }] }
+//   { player, device, events: [{ id, at, session, event, properties, name, animal, dogEveryMs }] }
 // Each keeps its own time (`at`) and id (so PostHog counts a copy sent twice once). Pages from
 // before batches send one event: { event, player, device, session, properties }.
-import { clientIp, cleanAnimal, cleanPlayerId, logActivity } from './activity.js';
+import { clientIp, cleanAnimal, cleanDogEvery, cleanPlayerId, logActivity } from './activity.js';
 import { browserAndOs, cleanDeviceType } from './device.js';
 
 const MAX_BODY = 64 * 1024;
@@ -53,7 +53,13 @@ function recordEvent(item, client, now) {
   const at = eventTime(item.at, now);
   const fields = { mode: 'solo', session, playerCount: 1, ...cleanProperties(spec, item.properties) };
   if (at !== null && now - at > 60_000) fields.delayedMs = now - at; // kept while offline
-  const who = { ...client, session, name: cleanName(item.name), animal: cleanAnimal(item.animal) };
+  const who = {
+    ...client,
+    session,
+    name: cleanName(item.name),
+    animal: cleanAnimal(item.animal),
+    dogEveryMs: cleanDogEvery(item.dogEveryMs), // the level when it happened
+  };
   logActivity(item.event, fields, who, { at, id: UUID.test(item.id ?? '') ? item.id : null });
   return true;
 }
