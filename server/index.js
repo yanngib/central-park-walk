@@ -105,7 +105,7 @@ wss.on('connection', (ws, req) => {
     blocked: 0, // moves refused (no path that way, or runner still moving)
   });
   // Not sent to PostHog: the player's id only arrives with 'join', just after.
-  logActivity('connect', { session: ws.session, origin: req.headers.origin ?? null });
+  logActivity('connect', { session: ws.session, origin: req.headers.origin ?? null, ip: ws.ip });
   ws.on('pong', () => {
     ws.isAlive = true;
   });

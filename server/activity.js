@@ -5,8 +5,8 @@
 //
 // Also sent to PostHog when POSTHOG_KEY is set, as Dicoloco and Fotoloco do (same project:
 // events are told apart by `app`). PostHog's person is the player's browser (`player`, an id the
-// page keeps in localStorage), or the connection when the page didn't send one; the player's IP
-// goes along as `$ip` so PostHog can locate them, but is never written to the log lines.
+// page keeps in localStorage), or the connection when the page didn't send one. The player's IP
+// is on the log lines (`ip`) and goes to PostHog as `$ip`, so PostHog can locate them.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
@@ -49,7 +49,7 @@ export function logActivity(event, eventFields = {}, who = null) {
   const t = new Date().toISOString();
   const fields = { mode: 'online', ...eventFields }; // solo games' events say mode "solo"
   if (enabled) {
-    const line = JSON.stringify({ t, app: APP, event, ...fields });
+    const line = JSON.stringify({ t, app: APP, event, ...fields, ...(who?.ip ? { ip: who.ip } : {}) });
     console.log(line);
     file?.write(`${line}\n`);
   }
